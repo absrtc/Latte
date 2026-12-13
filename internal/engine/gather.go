@@ -29,7 +29,7 @@ func (e *Engine) Gather() error {
 	fails := 0
 	for trip := 1; ; trip++ {
 		if e.cfg.Clock && time.Since(lastClock) > time.Hour {
-			e.report("Wealth Clock", false)
+			e.report("Collecting Wealth Clock", false)
 			if err := e.WealthClock(); err != nil {
 				if e.ctx.Err() != nil {
 					return ErrStopped
@@ -37,6 +37,12 @@ func (e *Engine) Gather() error {
 				e.Log.Printf("wealth clock run failed: %v", err)
 			}
 			lastClock = time.Now()
+		}
+		if err := e.collectLoot(); err != nil {
+			return err
+		}
+		if err := e.killBugs(); err != nil {
+			return err
 		}
 
 		f, err := e.nextField()
@@ -81,7 +87,7 @@ func (e *Engine) trip(f config.Field) error {
 	if err := e.convert(); err != nil {
 		return err
 	}
-	e.report("Walking to "+name, false)
+	e.report("Travelling to "+name, false)
 	if err := e.RunScript("paths/hive_to_" + f.Field + ".lua"); err != nil {
 		return err
 	}
@@ -91,10 +97,19 @@ func (e *Engine) trip(f config.Field) error {
 	if err := e.placeSprinklers(); err != nil {
 		return err
 	}
+	if err := e.turnCamera(f, false); err != nil {
+		return err
+	}
+	if err := e.useHotbar("start"); err != nil {
+		return err
+	}
 	if err := e.gatherUntilFull(f); err != nil {
 		return err
 	}
-	e.report("Walking home", false)
+	e.report("Travelling home", false)
+	if err := e.turnCamera(f, true); err != nil {
+		return err
+	}
 	if err := e.toSpot(f, true); err != nil {
 		return err
 	}
@@ -105,7 +120,7 @@ func (e *Engine) walkHome(field string) error {
 	if err := e.RunScript("paths/" + field + "_to_hive.lua"); err != nil {
 		return err
 	}
-	ok, err := e.steady("hive", 2000)
+	ok, err := e.findHiveLeft()
 	if err == nil && !ok {
 		e.Log.Print("walked back but the hive isn't in front of me, looking for it")
 		ok, err = e.findHive()
@@ -145,6 +160,13 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 		return ErrFocus
 	}
 	pattern := "patterns/" + f.Pattern + ".lua"
+	if config.NeedsShiftLock[f.Pattern] {
+		f.Shift = true
+	}
+	if f.AI && !e.rot.warned["ai_gather"] {
+		e.rot.warned["ai_gather"] = true
+		e.Log.Printf("AI Gather isn't ready yet, gathering %s with %s", fieldName(f.Field), f.Pattern)
+	}
 	globals := map[string]lua.LValue{"length": lua.LNumber(f.Length), "width": lua.LNumber(f.Width)}
 	full := f.Backpack / 100
 	limit := maxGather
@@ -152,11 +174,21 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 		limit = min(limit, fieldTime(f)-e.rot.spent)
 	}
 	e.gatherMouse()
+	if f.Shift {
+		if err := e.Tap("shift"); err != nil {
+			return err
+		}
+		e.Log.Print("shift lock on")
+	}
 	win.MouseDown()
 	e.invertFB, e.invertLR = f.InvertFB, f.InvertLR
 	defer func() {
 		win.MouseUp()
 		e.invertFB, e.invertLR = false, false
+		if f.Shift {
+			e.Tap("shift")
+			e.Log.Print("shift lock off")
+		}
 	}()
 
 	began, spentBefore := e.now(), e.rot.spent
@@ -173,6 +205,10 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 	start, blind := time.Now(), 0
 	var history []float64
 	for {
+		if err := e.useHotbar("gathering"); err != nil {
+			return err
+		}
+		e.pos, e.yaw = [2]float64{}, 0
 		if err := e.runScript(pattern, globals); err != nil {
 			return err
 		}
@@ -210,33 +246,57 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 	}
 }
 
-func (e *Engine) toSpot(f config.Field, back bool) error {
-	keys := config.Starts[f.Start]
+var fieldSize = map[string][2]float64{
+	"sunflower": {1250, 2000}, "dandelion": {2500, 1000}, "mushroom": {1250, 1750}, "blue_flower": {2750, 750},
+	"clover": {2000, 1500}, "spider": {2000, 2000}, "strawberry": {1500, 2000}, "bamboo": {3000, 1250},
+	"pineapple": {1750, 3000}, "stump": {1500, 1500}, "cactus": {1500, 2500}, "pumpkin": {1500, 2500},
+	"pine_tree": {2500, 1750}, "rose": {2500, 1500}, "mountain_top": {2250, 1500}, "pepper": {1500, 2250},
+	"coconut": {1500, 2250},
+}
+
+func spotWalks(f config.Field) [][2]any {
+	size, ok := fieldSize[f.Field]
+	if !ok {
+		size = [2]float64{2000, 2000}
+	}
+	tiles := func(ms float64) float64 { return ms * f.Distance / 10 * 18 / 1000 / 4 }
+	var walks [][2]any
+	for _, k := range config.Starts[f.Start] {
+		if k == "fwd" || k == "back" {
+			walks = append(walks, [2]any{tiles(size[0]), k})
+		}
+	}
+	for _, k := range config.Starts[f.Start] {
+		if k == "left" || k == "right" {
+			walks = append(walks, [2]any{tiles(size[1]), k})
+		}
+	}
+	return walks
+}
+
+func (e *Engine) turnCamera(f config.Field, back bool) error {
 	turn, turnBy := "right", f.Rotate
 	if turnBy < 0 {
 		turn, turnBy = "left", -turnBy
 	}
 	if back {
-		reversed := make([]string, len(keys))
-		for i, k := range keys {
-			reversed[i] = opposite[k]
-		}
-		keys = reversed
 		turn = opposite[turn]
 	}
-	walk := func() error {
-		if len(keys) == 0 || f.Distance == 0 {
-			return nil
+	return e.Camera(turn, turnBy)
+}
+
+func (e *Engine) toSpot(f config.Field, back bool) error {
+	walks := spotWalks(f)
+	if !back {
+		for _, w := range walks {
+			if err := e.Walk(w[0].(float64), w[1].(string)); err != nil {
+				return err
+			}
 		}
-		return e.Walk(f.Distance, keys...)
+		return nil
 	}
-	camera := func() error { return e.Camera(turn, turnBy) }
-	steps := []func() error{camera, walk}
-	if back {
-		steps = []func() error{walk, camera}
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
+	for i := len(walks) - 1; i >= 0; i-- {
+		if err := e.Walk(walks[i][0].(float64), opposite[walks[i][1].(string)]); err != nil {
 			return err
 		}
 	}
@@ -256,6 +316,9 @@ func (e *Engine) placeSprinklers() error {
 		return nil
 	}
 	e.report("Placing sprinklers", false)
+	if err := e.Sleep(250); err != nil {
+		return err
+	}
 	key := strconv.Itoa(e.cfg.SprinklerKey)
 	x, y := 0.0, 0.0
 	for _, p := range sprinklerSpots[n] {
@@ -309,6 +372,9 @@ func (e *Engine) convert() error {
 	start, empty, idle := time.Now(), 0, 0
 	for time.Since(start) < maxConvert {
 		if err := e.Sleep(1000); err != nil {
+			return err
+		}
+		if err := e.useHotbar("hive"); err != nil {
 			return err
 		}
 		if done, err := e.See("hive_collect"); err != nil {

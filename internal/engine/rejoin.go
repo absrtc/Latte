@@ -7,10 +7,9 @@ import (
 	"io/fs"
 	"os/exec"
 
+	"latte/internal/config"
 	"latte/internal/win"
 )
-
-const joinLink = "roblox://placeId=1537690962"
 
 var errDisconnected = errors.New("disconnected from the game")
 
@@ -117,7 +116,7 @@ func (e *Engine) recover() (bool, error) {
 	}
 	e.Log.Printf("%s, rejoining", s)
 	for attempt := 1; attempt <= 5; attempt++ {
-		err := e.rejoin()
+		err := e.rejoin(e.server(attempt))
 		if err == nil {
 			return true, nil
 		}
@@ -129,13 +128,38 @@ func (e *Engine) recover() (bool, error) {
 	return false, errors.New("couldn't rejoin after 5 tries")
 }
 
-func (e *Engine) rejoin() error {
+func (e *Engine) server(attempt int) string {
+	var servers []string
+	for _, s := range []string{e.cfg.Server, e.cfg.Fallback} {
+		if s != "" {
+			servers = append(servers, s)
+		}
+	}
+	if len(servers) == 0 || !e.cfg.PrivateOnly {
+		servers = append(servers, "")
+	}
+	return servers[(attempt-1)%len(servers)]
+}
+
+func (e *Engine) rejoin(server string) error {
+	link, err := config.JoinLink(server)
+	if err != nil {
+		return err
+	}
 	win.ReleaseAll()
 	exec.Command("taskkill", "/F", "/IM", "RobloxPlayerBeta.exe").Run()
 	if err := e.Sleep(3000); err != nil {
 		return err
 	}
-	if err := exec.Command("cmd", "/c", "start", "", joinLink).Run(); err != nil {
+	switch {
+	case server == "":
+		e.Log.Print("joining a public server")
+	case server == e.cfg.Server:
+		e.Log.Print("joining your private server")
+	default:
+		e.Log.Print("joining your fallback server")
+	}
+	if err := win.Open(link); err != nil {
 		return fmt.Errorf("opening the join link: %w", err)
 	}
 	if err := e.waitFor("Roblox to open", 90, func() bool { _, err := win.FindRoblox(); return err == nil }); err != nil {

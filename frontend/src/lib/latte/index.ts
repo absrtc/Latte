@@ -14,6 +14,13 @@ export type Field = {
   invertFB: boolean;
   invertLR: boolean;
   rotate: number;
+  shiftLock: boolean;
+  aiGather?: boolean;
+  aiPreciseMarks?: boolean;
+  aiKeepPrecision?: boolean;
+  aiBubbles?: boolean;
+  aiDupedTokens?: boolean;
+  aiTokens?: string[] | null;
 };
 
 export type Sprinkler = "none" | "basic" | "silver" | "golden" | "diamond" | "supreme";
@@ -22,10 +29,25 @@ export type Options = {
   hiveSlot: number;
   moveSpeed: number;
   moveMethod: "cannon" | "walk";
+  hiveBees: number;
   wealthClock: boolean;
   sprinkler: Sprinkler;
   sprinklerSlot: number;
+  aiShots: boolean;
+  aiShotEvery: number;
+  hotbar: HotbarSlot[];
+  privateServer: string;
+  fallbackServer: string;
+  privateOnly: boolean;
+  loot: Record<string, boolean>;
+  kill: Record<string, boolean>;
+  killLoot: boolean;
+  respawnCut: number;
 };
+
+export type HotbarUse = "off" | "always" | "gathering" | "start" | "hive";
+
+export type HotbarSlot = { slot: number; name: string; use: HotbarUse; every: number };
 
 export type Settings = {
   options: Options;
@@ -56,6 +78,7 @@ declare global {
     goSettings?: Bound<[], Settings>;
     goSaveFields?: Bound<[Field[]]>;
     goSaveOptions?: Bound<[Options]>;
+    goOpenShots?: Bound;
     goDrag?: Bound;
     goMinimize?: Bound;
     goClose?: Bound;
@@ -70,7 +93,7 @@ export const togglePause = () => call(window.goPause);
 export const stop = () => call(window.goStop);
 
 let browserSettings: Settings = {
-  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", wealthClock: true, sprinkler: "none", sprinklerSlot: 1 },
+  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", hiveBees: 50, wealthClock: true, sprinkler: "none", sprinklerSlot: 1, aiShots: false, aiShotEvery: 5, hotbar: [1, 2, 3, 4, 5, 6, 7].map((slot) => ({ slot, name: "", use: "off" as HotbarUse, every: 10 })), privateServer: "", fallbackServer: "", privateOnly: false, loot: {}, kill: {}, killLoot: true, respawnCut: 0 },
   fields: [
     {
       field: "sunflower",
@@ -84,9 +107,10 @@ let browserSettings: Settings = {
       invertFB: false,
       invertLR: false,
       rotate: 0,
+      shiftLock: false,
     },
   ],
-  patterns: ["zigzag"],
+  patterns: ["diamond", "kettle", "snake", "spiral", "squares", "star", "stationary", "zigzag"],
   paths: ["hive_to_sunflower", "sunflower_to_hive"],
 };
 
@@ -104,6 +128,7 @@ export const saveOptions = async (options: Options) => {
 };
 
 export const dragWindow = () => call(window.goDrag);
+export const openShots = () => call(window.goOpenShots);
 export const minimizeWindow = () => call(window.goMinimize);
 export const closeWindow = () => (window.goClose ? window.goClose() : Promise.resolve(window.close()));
 export const setTopmost = (on: boolean) => (window.goTopmost ? window.goTopmost(on) : Promise.resolve());

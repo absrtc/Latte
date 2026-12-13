@@ -1,0 +1,21 @@
+if move_method == "cannon" then
+  goto_ramp()
+  climb_cannon()
+  hold("e")
+  hold("back")
+  sleep(100)
+  release("e")
+  sleep(1075)
+  tap("space", 2)
+  release("back")
+  sleep(300)
+  tap("space")
+  rotate("right", 4)
+  sleep(2000)
+else
+  goto_ramp()
+  walk(67.5, "back", "left")
+  rotate("right", 4)
+  walk(31.5, "fwd")
+  walk(13, "left", "fwd")
+end

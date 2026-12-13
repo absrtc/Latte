@@ -14,3 +14,8 @@ Issues are greatly supported as they help improve the macro. Add context to your
 
 ## Contributions
 Pull requests are always open and appreciated. Keep a clean code style and if you're adding/making changes to the frontend, please keep the UI style similar.
+
+## License and credits
+Latte is licensed under the GNU GPL v3, see `LICENSE`. The routes in `scripts/paths` are ported from
+[Natro Macro](https://github.com/NatroTeam/NatroMacro)'s paths (GPL-3), by the Natro team and its path contributors.
+The Kettle pattern is by Dully176.

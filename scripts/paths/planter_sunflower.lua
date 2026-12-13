@@ -1,0 +1,7 @@
+goto_ramp()
+walk(14, "back")
+rotate("right", 1)
+walk(25, "right")
+walk(15, "fwd")
+walk(9, "back")
+rotate("right", 1)

@@ -1,0 +1,5 @@
+goto_ramp()
+walk(10, "back")
+walk(13.5, "right")
+walk(6, "fwd")
+walk(6, "back")

@@ -5,6 +5,11 @@ const key = ["settings"];
 
 export const useSettings = () => useQuery({ queryKey: key, queryFn: getSettings });
 
+export function useReloadSettings() {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: key });
+}
+
 export function useSaveFields() {
   const client = useQueryClient();
   return useMutation({

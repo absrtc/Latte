@@ -20,13 +20,17 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import type { Field, Start } from "../../lib/latte";
-import { fieldInfo, missingRoute } from "../../lib/fields";
+import { fieldInfo, missingRoute, needsShiftLock, patternPresets } from "../../lib/fields";
 import Button, { surface } from "../core/button";
 import Help from "../core/help";
 import Select from "../core/select";
 import Stepper from "../core/stepper";
+import RollingNumber from "../core/rolling-number";
 import Tooltip from "../core/tooltip";
 import FieldPicker from "./field-picker";
+import AIGather from "./ai-gather";
+import TokenPriority from "./token-priority";
+import Switch from "../core/switch";
 
 type Props = {
   value: Field;
@@ -39,11 +43,16 @@ type Props = {
 
 const box = `${surface} border-white/10 bg-white/[0.07]`;
 
+const title = (id: string) => id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
 export default function FieldPage({ value, patterns, paths, onChange, onRemove, onBack }: Props) {
   const [picking, setPicking] = useState(false);
+  const [tokens, setTokens] = useState(false);
   const set = (patch: Partial<Field>) => onChange({ ...value, ...patch });
   const info = fieldInfo(value.field);
   const missing = missingRoute(value.field, paths);
+
+  if (tokens) return <TokenPriority value={value.aiTokens} onChange={(aiTokens) => set({ aiTokens })} onBack={() => setTokens(false)} />;
 
   return (
     <motion.div
@@ -62,7 +71,22 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
           <LuChevronLeft />
         </button>
         <Minutes value={value.minutes} onChange={(minutes) => set({ minutes })} />
-        <Select className="flex-1" value={value.pattern} options={patterns} onChange={(pattern) => set({ pattern })} />
+        <div className={`flex-1 ${value.aiGather ? "pointer-events-none opacity-40" : ""}`}>
+          <Select
+            className="w-full"
+            value={value.aiGather ? "ai" : value.pattern}
+            options={value.aiGather ? ["ai"] : patterns}
+            labels={{ ...Object.fromEntries(patterns.map((p) => [p, title(p)])), ai: "AI Gather" }}
+            onChange={(pattern) =>
+              set({
+                pattern,
+                ...(needsShiftLock.has(value.pattern) && !needsShiftLock.has(pattern) ? { shiftLock: false } : {}),
+                ...patternPresets[pattern],
+                ...(needsShiftLock.has(pattern) ? { shiftLock: true } : {}),
+              })
+            }
+          />
+        </div>
         <button
           onClick={() => setPicking(true)}
           title="Change field"
@@ -117,27 +141,39 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
         </div>
 
         <div className="grid grid-cols-[1fr_6.5rem] content-start items-center gap-x-2 gap-y-1.5">
-          <Label text="Length" help="How big the pattern is. For zigzag, how far each sweep goes side to side, in tiles." />
+          <Label text="Length" help="How big the pattern is, in tiles. Zigzag and snake: how long each sweep is. Squares, spiral, diamond and star: how wide the whole shape is." />
           <Stepper value={value.length} min={1} max={30} onChange={(length) => set({ length })} />
-          <Label text="Width" help="For zigzag, how many sweeps it makes going forward." />
+          <Label text="Width" help="How many passes it makes. Zigzag and snake: how many sweeps. Squares and diamond: how many rings. Spiral: how many turns. Star: twice the laps." />
           <Stepper value={value.width} min={1} max={10} onChange={(width) => set({ width })} />
-          <Label text="Distance" help="How many tiles to walk towards the start position before gathering. Walked back before going home." />
+          <Label text="Distance" help="How far towards the start position to walk before gathering, 1-10, scaled to the field's size like Natro's distance. Walked back before going home." />
           <Stepper
             value={value.distance}
             min={0}
-            max={20}
+            max={10}
             disabled={value.start === "center"}
             onChange={(distance) => set({ distance })}
           />
+          <Label text="Shift Lock" help="Turn on shift lock while gathering. Turn on Shift Lock Switch in Roblox's settings first, and leave it off before starting. Kettle needs it." />
+          <div className="flex justify-end">
+            <Tooltip text="This pattern requires Shift Lock" enabled={needsShiftLock.has(value.pattern)}>
+              <Switch
+                on={needsShiftLock.has(value.pattern) || !!value.shiftLock}
+                locked={needsShiftLock.has(value.pattern)}
+                onChange={(shiftLock) => set({ shiftLock })}
+              />
+            </Tooltip>
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <Label text="Start" help="Where in the field to gather, from where the route into the field ends. Up is forward." />
-          <StartPad value={value.start} onChange={(start) => set({ start, distance: start !== "center" && !value.distance ? 4 : value.distance })} />
+          <StartPad value={value.start} onChange={(start) => set({ start, distance: start !== "center" && !value.distance ? 5 : value.distance })} />
         </div>
       </div>
 
       </div>
+
+      <AIGather value={value} set={set} onTokens={() => setTokens(true)} />
 
       <AnimatePresence>
         {picking && (
@@ -186,12 +222,12 @@ const swap = {
 
 function Minutes({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const forever = value === 0;
-  const [text, setText] = useState(forever ? "20" : String(value));
-  const nudge = (by: number) => {
-    const n = Math.max(1, (Number(text) || value || 20) + by);
-    setText(String(n));
+  const [lastTime, setLastTime] = useState(forever ? 20 : value);
+  const setTime = (n: number) => {
+    setLastTime(n);
     onChange(n);
   };
+  const nudge = (by: number) => setTime(Math.min(999, Math.max(1, (value || lastTime) + by)));
   const arrow =
     "grid h-full w-5 cursor-pointer place-items-center text-white/60 transition-colors hover:text-white";
 
@@ -206,19 +242,9 @@ function Minutes({ value, onChange }: { value: number; onChange: (v: number) => 
           <LuInfinity className="text-2xl text-white/80" />
         </motion.span>
       ) : (
-        <motion.input
-          key="min"
-          {...swap}
-          type="number"
-          min={1}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            const n = Number(e.target.value);
-            if (n > 0) onChange(n);
-          }}
-          className="w-full min-w-0 flex-1 bg-transparent outline-none"
-        />
+        <motion.span key="min" {...swap} className="flex h-full min-w-0 flex-1">
+          <RollingNumber value={value} editable min={1} max={999} onChange={setTime} align="left" />
+        </motion.span>
       )}
       </AnimatePresence>
       {!forever && (
@@ -236,7 +262,7 @@ function Minutes({ value, onChange }: { value: number; onChange: (v: number) => 
       )}
       <Tooltip text={forever ? "Gathering here for good. Click to set a time." : "Stay here for good"}>
         <motion.button
-          onClick={() => onChange(forever ? Number(text) || 20 : 0)}
+          onClick={() => onChange(forever ? lastTime : 0)}
           whileTap={{ scale: 0.85 }}
           className={`grid h-6 w-8 cursor-pointer place-items-center rounded text-xl transition-colors duration-200 ${
             forever ? "bg-sky-600 text-white" : "text-white/60 hover:bg-white/10"

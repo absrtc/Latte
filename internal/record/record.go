@@ -18,6 +18,7 @@ var watched = map[string]int{
 	"space": 0x20, "e": 0x45,
 	"cam_left": 0xBC, "cam_right": 0xBE, "cam_up": 0x21, "cam_down": 0x22,
 	"zoom_in": 0x49, "zoom_out": 0x4F,
+	"land": 0x73,
 }
 
 func Record(ctx context.Context) []Event {

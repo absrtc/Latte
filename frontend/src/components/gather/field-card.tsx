@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
 import { LuGripVertical, LuInfinity, LuPencil, LuTrash2, LuTriangleAlert } from "react-icons/lu";
 import type { Field } from "../../lib/latte";
@@ -18,6 +18,7 @@ type Props = {
   onEdit: () => void;
   onRemove: () => void;
   onDragEnd: () => void;
+  ref?: Ref<HTMLLIElement>;
 };
 
 export function clock(seconds: number) {
@@ -28,7 +29,7 @@ export function clock(seconds: number) {
   return h ? `${h}:${rest}` : rest;
 }
 
-export default function FieldCard({ row, index, missing, onEdit, onRemove, onDragEnd }: Props) {
+export default function FieldCard({ row, index, missing, onEdit, onRemove, onDragEnd, ref }: Props) {
   const drag = useDragControls();
   const { field, pattern, minutes } = row.field;
   const info = fieldInfo(field);
@@ -58,9 +59,26 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
       dragListener={false}
       dragControls={drag}
       onDragEnd={onDragEnd}
+      ref={ref}
+      layout
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      exit={{
+        x: "105%",
+        height: 0,
+        marginTop: -6,
+        paddingTop: 0,
+        paddingBottom: 0,
+        borderTopWidth: 0,
+        borderBottomWidth: 0,
+        transition: {
+          x: { duration: 0.22, ease: "easeIn" },
+          default: { delay: 0.2, duration: 0.2, ease: "easeInOut" },
+        },
+      }}
       whileDrag={{ scale: 1.02, zIndex: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}
       style={{ position: "relative" }}
-      className={`${surface} flex flex-row items-center gap-3 px-3 py-2 backdrop-blur-md ${
+      className={`${surface} flex flex-row items-center gap-3 overflow-hidden px-3 py-2 backdrop-blur-md ${
         active ? "border-sky-400/40 bg-[#24343d]" : "border-white/10 bg-[#333336]"
       }`}
     >
@@ -84,7 +102,7 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
         )}
       </AnimatePresence>
       <span className="flex flex-row items-center gap-1.5 text-white/70">
-        {done ? <span className="text-green-300">Gathering Complete</span> : time} - {pattern}
+        {done ? <span className="text-green-300">Gathering Complete</span> : time} - {pattern.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
       </span>
 
       <span className="ml-auto flex flex-row items-center gap-1.5">
@@ -96,6 +114,7 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
         {info.name}
       </span>
       {info.stamp && <img src={info.stamp} alt="" className="size-9" draggable={false} />}
+      <span className="flex flex-row items-center gap-1">
       <button
         onClick={onEdit}
         title="Edit"
@@ -115,6 +134,7 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
         className="cursor-grab touch-none text-lg text-white/50 active:cursor-grabbing"
       >
         <LuGripVertical />
+      </span>
       </span>
     </Reorder.Item>
   );

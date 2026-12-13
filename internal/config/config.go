@@ -5,18 +5,31 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	HiveSlot     int     `yaml:"hive_slot"`
-	MoveSpeed    float64 `yaml:"move_speed"`
-	MoveMethod   string  `yaml:"move_method"`
-	Fields       []Field `yaml:"fields"`
-	Clock        bool    `yaml:"wealth_clock"`
-	Sprinkler    string  `yaml:"sprinkler"`
-	SprinklerKey int     `yaml:"sprinkler_slot"`
+	HiveSlot     int             `yaml:"hive_slot"`
+	MoveSpeed    float64         `yaml:"move_speed"`
+	MoveMethod   string          `yaml:"move_method"`
+	HiveBees     int             `yaml:"hive_bees"`
+	Fields       []Field         `yaml:"fields"`
+	Clock        bool            `yaml:"wealth_clock"`
+	Sprinkler    string          `yaml:"sprinkler"`
+	SprinklerKey int             `yaml:"sprinkler_slot"`
+	AIShots      bool            `yaml:"ai_shots"`
+	AIShotEvery  float64         `yaml:"ai_shot_every"`
+	Hotbar       []Slot          `yaml:"hotbar"`
+	Server       string          `yaml:"private_server"`
+	Fallback     string          `yaml:"fallback_server"`
+	PrivateOnly  bool            `yaml:"private_only"`
+	Loot         map[string]bool `yaml:"loot"`
+	Kill         map[string]bool `yaml:"kill"`
+	KillLoot     bool            `yaml:"kill_loot"`
+	RespawnCut   float64         `yaml:"respawn_reduction"`
 
 	OldField   string `yaml:"field,omitempty"`
 	OldPattern string `yaml:"pattern,omitempty"`
@@ -34,6 +47,55 @@ type Field struct {
 	InvertFB bool    `yaml:"invert_fb" json:"invertFB"`
 	InvertLR bool    `yaml:"invert_lr" json:"invertLR"`
 	Rotate   int     `yaml:"rotate" json:"rotate"`
+	Shift    bool    `yaml:"shift_lock" json:"shiftLock"`
+
+	AI          bool     `yaml:"ai_gather,omitempty" json:"aiGather"`
+	AIMarks     bool     `yaml:"ai_precise_marks,omitempty" json:"aiPreciseMarks"`
+	AIPrecision bool     `yaml:"ai_keep_precision,omitempty" json:"aiKeepPrecision"`
+	AIBubbles   bool     `yaml:"ai_bubbles,omitempty" json:"aiBubbles"`
+	AIDuped     bool     `yaml:"ai_duped_tokens,omitempty" json:"aiDupedTokens"`
+	AITokens    []string `yaml:"ai_tokens,omitempty" json:"aiTokens"`
+}
+
+type Slot struct {
+	Slot  int     `yaml:"slot" json:"slot"`
+	Name  string  `yaml:"name" json:"name"`
+	Use   string  `yaml:"use" json:"use"`
+	Every float64 `yaml:"every" json:"every"`
+}
+
+var Bugs = []string{"spider", "ladybugs", "rhino_beetles", "mantis", "scorpions", "werewolf"}
+
+var Uses = []string{"off", "always", "gathering", "start", "hive"}
+
+var Collectables = map[string]float64{
+	"honey_dispenser":       1,
+	"treat_dispenser":       1,
+	"blueberry_dispenser":   4,
+	"strawberry_dispenser":  4,
+	"coconut_dispenser":     4,
+	"royal_jelly_dispenser": 22,
+	"glue_dispenser":        22,
+	"ant_pass":              2,
+	"robo_pass":             22,
+	"honeystorm":            4,
+	"wreath":                0.5,
+	"stockings":             1,
+	"feast":                 1.5,
+	"gingerbread":           2,
+	"snow_machine":          2,
+	"rbp_delevel":           3,
+	"candles":               4,
+	"samovar":               6,
+	"lid_art":               8,
+	"gummy_beacon":          8,
+}
+
+var NeedsShiftLock = map[string]bool{"kettle": true}
+
+var Seasonal = map[string]bool{
+	"wreath": true, "stockings": true, "feast": true, "gingerbread": true, "snow_machine": true,
+	"rbp_delevel": true, "candles": true, "samovar": true, "lid_art": true, "gummy_beacon": true,
 }
 
 var Starts = map[string][]string{
@@ -85,26 +147,66 @@ wealth_clock: true
 # Your sprinkler (none, basic, silver, golden, diamond or supreme) and the hotbar slot it's in, 1-7.
 sprinkler: none
 sprinkler_slot: 1
+# Save a screenshot every ai_shot_every seconds while running, to ai_shots/, for training Latte's AI.
+ai_shots: false
+ai_shot_every: 5
 `
 
 var Sprinklers = map[string]int{"none": 0, "basic": 1, "silver": 2, "golden": 3, "diamond": 4, "supreme": 1}
 
 type Options struct {
-	HiveSlot     int     `json:"hiveSlot"`
-	MoveSpeed    float64 `json:"moveSpeed"`
-	MoveMethod   string  `json:"moveMethod"`
-	Clock        bool    `json:"wealthClock"`
-	Sprinkler    string  `json:"sprinkler"`
-	SprinklerKey int     `json:"sprinklerSlot"`
+	HiveSlot     int             `json:"hiveSlot"`
+	MoveSpeed    float64         `json:"moveSpeed"`
+	MoveMethod   string          `json:"moveMethod"`
+	HiveBees     int             `json:"hiveBees"`
+	Clock        bool            `json:"wealthClock"`
+	Sprinkler    string          `json:"sprinkler"`
+	SprinklerKey int             `json:"sprinklerSlot"`
+	AIShots      bool            `json:"aiShots"`
+	AIShotEvery  float64         `json:"aiShotEvery"`
+	Hotbar       []Slot          `json:"hotbar"`
+	Server       string          `json:"privateServer"`
+	Fallback     string          `json:"fallbackServer"`
+	PrivateOnly  bool            `json:"privateOnly"`
+	Loot         map[string]bool `json:"loot"`
+	Kill         map[string]bool `json:"kill"`
+	KillLoot     bool            `json:"killLoot"`
+	RespawnCut   float64         `json:"respawnCut"`
 }
 
 func (c Config) Options() Options {
-	return Options{c.HiveSlot, c.MoveSpeed, c.MoveMethod, c.Clock, c.Sprinkler, c.SprinklerKey}
+	return Options{
+		HiveSlot: c.HiveSlot, MoveSpeed: c.MoveSpeed, MoveMethod: c.MoveMethod, HiveBees: c.HiveBees, Clock: c.Clock,
+		Sprinkler: c.Sprinkler, SprinklerKey: c.SprinklerKey, AIShots: c.AIShots, AIShotEvery: c.AIShotEvery,
+		Hotbar: c.Hotbar, Server: c.Server, Fallback: c.Fallback, PrivateOnly: c.PrivateOnly, Loot: c.Loot,
+		Kill: c.Kill, KillLoot: c.KillLoot, RespawnCut: c.RespawnCut,
+	}
 }
 
 func (c *Config) SetOptions(o Options) {
-	c.HiveSlot, c.MoveSpeed, c.MoveMethod, c.Clock, c.Sprinkler, c.SprinklerKey =
-		o.HiveSlot, o.MoveSpeed, o.MoveMethod, o.Clock, o.Sprinkler, o.SprinklerKey
+	c.HiveSlot, c.MoveSpeed, c.MoveMethod, c.HiveBees, c.Clock = o.HiveSlot, o.MoveSpeed, o.MoveMethod, o.HiveBees, o.Clock
+	c.Sprinkler, c.SprinklerKey, c.AIShots, c.AIShotEvery = o.Sprinkler, o.SprinklerKey, o.AIShots, o.AIShotEvery
+	c.Hotbar, c.Server, c.Fallback, c.PrivateOnly, c.Loot = fullHotbar(o.Hotbar), o.Server, o.Fallback, o.PrivateOnly, o.Loot
+	c.Kill, c.KillLoot, c.RespawnCut = o.Kill, o.KillLoot, o.RespawnCut
+}
+
+func fullHotbar(slots []Slot) []Slot {
+	out := make([]Slot, 7)
+	for i := range out {
+		out[i] = Slot{Slot: i + 1, Use: "off", Every: 10}
+	}
+	for _, s := range slots {
+		if s.Slot >= 1 && s.Slot <= 7 {
+			if s.Use == "" {
+				s.Use = "off"
+			}
+			if s.Every == 0 {
+				s.Every = 10
+			}
+			out[s.Slot-1] = s
+		}
+	}
+	return out
 }
 
 func Load(path string) (Config, error) {
@@ -123,8 +225,21 @@ func Load(path string) (Config, error) {
 	if c.Sprinkler == "" {
 		c.Sprinkler = "none"
 	}
+	if c.AIShotEvery == 0 {
+		c.AIShotEvery = 5
+	}
 	if c.SprinklerKey == 0 {
 		c.SprinklerKey = 1
+	}
+	if c.HiveBees == 0 {
+		c.HiveBees = 50
+	}
+	c.Hotbar = fullHotbar(c.Hotbar)
+	if c.Loot == nil {
+		c.Loot = map[string]bool{}
+	}
+	if c.Kill == nil {
+		c.Kill = map[string]bool{}
 	}
 	if len(c.Fields) == 0 && c.OldField != "" {
 		c.Fields = []Field{{Field: c.OldField, Pattern: c.OldPattern}}
@@ -145,6 +260,36 @@ func (c Config) Validate() error {
 		return errors.New(`move_method must be "cannon" or "walk"`)
 	case c.SprinklerKey < 1 || c.SprinklerKey > 7:
 		return errors.New("sprinkler_slot must be 1-7")
+	case c.HiveBees < 1 || c.HiveBees > 50:
+		return errors.New("hive_bees must be 1-50")
+	case c.AIShotEvery < 1 || c.AIShotEvery > 60:
+		return errors.New("ai_shot_every must be 1-60 seconds")
+	}
+	for _, h := range c.Hotbar {
+		if !slices.Contains(Uses, h.Use) {
+			return fmt.Errorf("hotbar slot %d: use must be one of %v", h.Slot, Uses)
+		}
+		if h.Every < 0.1 || h.Every > 1440 {
+			return fmt.Errorf("hotbar slot %d: every must be 0.1-1440 minutes", h.Slot)
+		}
+	}
+	for _, link := range []string{c.Server, c.Fallback} {
+		if _, err := JoinLink(link); link != "" && err != nil {
+			return err
+		}
+	}
+	if c.RespawnCut < 0 || c.RespawnCut > 50 {
+		return errors.New("respawn_reduction must be 0-50%")
+	}
+	for k := range c.Kill {
+		if !slices.Contains(Bugs, k) {
+			return fmt.Errorf("kill: unknown bug %q", k)
+		}
+	}
+	for k := range c.Loot {
+		if _, ok := Collectables[k]; !ok {
+			return fmt.Errorf("loot: unknown collectable %q", k)
+		}
 	}
 	if _, ok := Sprinklers[c.Sprinkler]; !ok {
 		return errors.New("sprinkler must be none, basic, silver, golden, diamond or supreme")
@@ -163,8 +308,8 @@ func ValidateFields(fields []Field) error {
 			return fmt.Errorf("field %d: backpack must be 10-100%%", i+1)
 		case f.Length < 1 || f.Length > 30 || f.Width < 1 || f.Width > 10:
 			return fmt.Errorf("field %d: length must be 1-30 and width 1-10", i+1)
-		case f.Distance < 0 || f.Distance > 20:
-			return fmt.Errorf("field %d: distance must be 0-20", i+1)
+		case f.Distance < 0 || f.Distance > 10:
+			return fmt.Errorf("field %d: distance must be 0-10", i+1)
 		case f.Rotate < -4 || f.Rotate > 4:
 			return fmt.Errorf("field %d: rotate must be -4 to 4", i+1)
 		}
@@ -198,10 +343,21 @@ func SaveOptions(path string, o Options) error {
 	return save(path, []setting{
 		{"hive_slot", o.HiveSlot, "Your hive, 1-6. Facing the hives, slot 1 is furthest right."},
 		{"move_speed", o.MoveSpeed, "Your Movement Speed stat with no haste or other temporary buffs."},
-		{"move_method", o.MoveMethod, "How to reach the Wealth Clock: cannon, or walk if the cannon isn't unlocked."},
+		{"move_method", o.MoveMethod, "How to get around: cannon, or walk if the cannon isn't unlocked."},
+		{"hive_bees", o.HiveBees, "How many bees you have. Routes skip the 25 and 35 bee gates and the yellow cannon when you have too few."},
 		{"wealth_clock", o.Clock, "Collect the Wealth Clock between trips, once an hour."},
 		{"sprinkler", o.Sprinkler, "Your sprinkler (none, basic, silver, golden, diamond or supreme) and the hotbar slot it's in, 1-7."},
 		{"sprinkler_slot", o.SprinklerKey, ""},
+		{"ai_shots", o.AIShots, "Save a screenshot every ai_shot_every seconds while running, to ai_shots/, for training Latte's AI."},
+		{"ai_shot_every", o.AIShotEvery, ""},
+		{"hotbar", c.Hotbar, "When to press each hotbar slot: off, always, gathering, start (on reaching the field) or hive, at most every N minutes."},
+		{"private_server", o.Server, "Your private server link, and a fallback. Latte rejoins these after a disconnect, then a public server unless private_only."},
+		{"fallback_server", o.Fallback, ""},
+		{"private_only", o.PrivateOnly, ""},
+		{"loot", c.Loot, "Collectables to grab between trips, each when its cooldown is up."},
+		{"kill", c.Kill, "Bug runs between trips: spider, ladybugs, rhino_beetles, mantis, scorpions, werewolf."},
+		{"kill_loot", c.KillLoot, "Walk over the field after a kill to pick up its loot."},
+		{"respawn_reduction", c.RespawnCut, "Your Monster Respawn Time reduction in %, from stickers and amulets."},
 	})
 }
 
@@ -277,4 +433,24 @@ func hasKey(root *yaml.Node, key string) bool {
 		}
 	}
 	return false
+}
+
+const PlaceID = "1537690962"
+
+var (
+	linkCode  = regexp.MustCompile(`(?i)privateServerLinkCode=([a-z0-9]+)`)
+	shareCode = regexp.MustCompile(`(?i)share\?code=([a-z0-9]+)&type=Server`)
+)
+
+func JoinLink(server string) (string, error) {
+	if server == "" {
+		return "roblox://placeId=" + PlaceID, nil
+	}
+	if m := linkCode.FindStringSubmatch(server); m != nil {
+		return "roblox://placeId=" + PlaceID + "&linkCode=" + m[1], nil
+	}
+	if m := shareCode.FindStringSubmatch(server); m != nil {
+		return "roblox://navigation/share_links?code=" + m[1] + "&type=Server", nil
+	}
+	return "", fmt.Errorf("%q isn't a private server link: copy it from the server's settings in Roblox", server)
 }

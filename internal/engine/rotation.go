@@ -35,6 +35,9 @@ func (e *Engine) fields() []config.Field {
 }
 
 func (e *Engine) report(status string, gathering bool) {
+	e.mu.Lock()
+	e.status = status
+	e.mu.Unlock()
 	if e.OnProgress != nil {
 		e.OnProgress(Progress{Status: status, Index: e.rot.index, Spent: e.rot.spent.Seconds(), Gathering: gathering})
 	}

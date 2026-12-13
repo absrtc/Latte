@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { FaPause, FaPlay, FaStop } from "react-icons/fa";
-import { LuGift, LuScrollText, LuSettings, LuSprout } from "react-icons/lu";
+import { LuGift, LuScrollText, LuSettings, LuSprout, LuSwords } from "react-icons/lu";
 import { useMacro } from "../lib/latte/store";
 import { useControls } from "../lib/latte/controls";
 import Button, { surface } from "./core/button";
@@ -10,6 +10,7 @@ import TitleBar from "./title-bar";
 import check from "../assets/icons/check.webp";
 import OptionsPage from "./options/options-page";
 import LootPage from "./loot/loot-page";
+import KillPage from "./kill/kill-page";
 
 import "../styles/main.css";
 
@@ -17,7 +18,8 @@ const notStarted = "You cannot use this until the macro has started!";
 
 const tabs: { name: string; icon: ReactNode }[] = [
   { name: "Gather", icon: <LuSprout /> },
-  { name: "Loot", icon: <LuGift /> },
+  { name: "Collect", icon: <LuGift /> },
+  { name: "Kill", icon: <LuSwords /> },
   { name: "Options", icon: <LuSettings /> },
   { name: "Log", icon: <LuScrollText /> },
 ];
@@ -71,7 +73,8 @@ export default function App() {
             {
               {
                 Gather: <FieldList />,
-                Loot: <LootPage />,
+                Collect: <LootPage />,
+                Kill: <KillPage />,
                 Options: <OptionsPage />,
                 Log: <Log />,
               }[tab]

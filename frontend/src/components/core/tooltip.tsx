@@ -11,7 +11,7 @@ type Props = {
 };
 
 const margin = 6;
-const gap = 8;
+const gap = 9;
 
 const glide = { type: "spring", stiffness: 500, damping: 40 } as const;
 

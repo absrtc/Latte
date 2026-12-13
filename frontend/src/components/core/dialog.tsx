@@ -11,7 +11,7 @@ type Props = {
   title: string;
   children: ReactNode;
   yes: string;
-  no: string;
+  no?: string;
   onYes: () => void;
   onNo: () => void;
 };
@@ -56,9 +56,11 @@ export default function Dialog({ open, icon, title, children, yes, no, onYes, on
               <motion.button whileTap={{ scale: 0.97 }} onClick={onYes} className={`${button} border-sky-300/30 bg-sky-600 hover:bg-sky-500`}>
                 <img src={check} alt="" draggable={false} className="-my-1 size-6" /> {yes}
               </motion.button>
-              <motion.button whileTap={{ scale: 0.97 }} onClick={onNo} className={`${button} border-white/10 bg-white/[0.07] hover:bg-white/[0.12]`}>
-                <img src={cross} alt="" draggable={false} className="-my-1 size-6" /> {no}
-              </motion.button>
+              {no && (
+                <motion.button whileTap={{ scale: 0.97 }} onClick={onNo} className={`${button} border-white/10 bg-white/[0.07] hover:bg-white/[0.12]`}>
+                  <img src={cross} alt="" draggable={false} className="-my-1 size-6" /> {no}
+                </motion.button>
+              )}
             </div>
           </motion.div>
         </motion.div>

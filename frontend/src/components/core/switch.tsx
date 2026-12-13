@@ -1,14 +1,15 @@
 import { motion } from "motion/react";
 
-export default function Switch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+export default function Switch({ on, onChange, locked = false }: { on: boolean; onChange: (on: boolean) => void; locked?: boolean }) {
   return (
     <button
       role="switch"
       aria-checked={on}
-      onClick={() => onChange(!on)}
-      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 ${
+      aria-disabled={locked}
+      onClick={() => !locked && onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition-[background-color,border-color,opacity] duration-200 ${
         on ? "border-sky-300/30 bg-sky-600" : "border-white/10 bg-white/[0.1]"
-      }`}
+      } ${locked ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
     >
       <motion.span
         className="absolute top-0.5 left-0.5 size-[18px] rounded-full bg-white shadow"

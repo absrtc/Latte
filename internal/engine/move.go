@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"math"
 
 	"latte/internal/win"
 )
@@ -125,7 +126,62 @@ func (e *Engine) Walk(tiles float64, dirs ...string) error {
 	}
 	err := e.Travel(tiles)
 	e.Release(dirs...)
+	if err == nil {
+		e.track(tiles, dirs)
+	}
 	return err
+}
+
+var dirVec = map[string][2]float64{"fwd": {0, 1}, "back": {0, -1}, "left": {-1, 0}, "right": {1, 0}}
+
+func (e *Engine) track(tiles float64, dirs []string) {
+	var v [2]float64
+	for _, d := range dirs {
+		dv, ok := dirVec[e.mirror(d)]
+		if !ok {
+			return
+		}
+		v[0], v[1] = v[0]+dv[0], v[1]+dv[1]
+	}
+	n := math.Hypot(v[0], v[1])
+	if n == 0 {
+		return
+	}
+	w := turn(v, float64(e.yaw)*math.Pi/4)
+	e.pos[0] += tiles * w[0] / n
+	e.pos[1] += tiles * w[1] / n
+}
+
+func turn(v [2]float64, a float64) [2]float64 {
+	s, c := math.Sincos(a)
+	return [2]float64{v[0]*c - v[1]*s, v[0]*s + v[1]*c}
+}
+
+func (e *Engine) Home() error {
+	fb, lr := e.invertFB, e.invertLR
+	e.invertFB, e.invertLR = false, false
+	defer func() { e.invertFB, e.invertLR = fb, lr }()
+
+	c := turn([2]float64{-e.pos[0], -e.pos[1]}, -float64(e.yaw)*math.Pi/4)
+	dx, dy := c[0], c[1]
+	h, v := "right", "fwd"
+	if dx < 0 {
+		h, dx = "left", -dx
+	}
+	if dy < 0 {
+		v, dy = "back", -dy
+	}
+	if diag := min(dx, dy); diag > 0.05 {
+		if err := e.Walk(diag*math.Sqrt2, v, h); err != nil {
+			return err
+		}
+	}
+	if rest := dx - dy; rest > 0.05 {
+		return e.Walk(rest, h)
+	} else if rest < -0.05 {
+		return e.Walk(-rest, v)
+	}
+	return nil
 }
 
 func (e *Engine) Camera(dir string, steps int) error {
@@ -136,6 +192,12 @@ func (e *Engine) Camera(dir string, steps int) error {
 	for range steps {
 		if err := e.Tap(k); err != nil {
 			return err
+		}
+		switch dir {
+		case "left":
+			e.yaw++
+		case "right":
+			e.yaw--
 		}
 		if err := e.Sleep(40 + keyDelay); err != nil {
 			return err

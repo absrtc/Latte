@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import cannon from "../../assets/icons/cannon.webp";
 import snail from "../../assets/icons/snail.webp";
 import hive from "../../assets/icons/hive.webp";
@@ -6,8 +6,13 @@ import cloud from "../../assets/icons/cloud.webp";
 import atom from "../../assets/icons/atom.webp";
 import warning from "../../assets/icons/warning.webp";
 import Dialog from "../core/dialog";
-import type { Options, Sprinkler } from "../../lib/latte";
-import { useSaveOptions, useSettings } from "../../lib/latte/settings";
+import { AnimatePresence, motion } from "motion/react";
+import { openShots, type Options, type Sprinkler } from "../../lib/latte";
+import Switch from "../core/switch";
+import TextInput from "../core/text-input";
+import HotbarSection from "./hotbar-section";
+import { useReloadSettings, useSaveOptions, useSettings } from "../../lib/latte/settings";
+import { LuRefreshCw } from "react-icons/lu";
 import { useMacro } from "../../lib/latte/store";
 import { surface } from "../core/button";
 import Help from "../core/help";
@@ -29,6 +34,10 @@ const sprinklerCount: Record<Sprinkler, number> = { none: 0, basic: 1, silver: 2
 export default function OptionsPage() {
   const settings = useSettings();
   const save = useSaveOptions();
+  const reload = useReloadSettings();
+  const [spin, setSpin] = useState(0);
+  const [reloaded, setReloaded] = useState(false);
+  const reloadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const running = useMacro((s) => s.state !== "Stopped");
   const [askWalk, setAskWalk] = useState(false);
 
@@ -56,6 +65,11 @@ export default function OptionsPage() {
               <Stepper editable value={o.moveSpeed} min={10} max={100} onChange={(moveSpeed) => set({ moveSpeed })} />
             </div>
           </Row>
+          <Row label="Bees" icon={hive} help="How many bees are in your hive. Routes go around the 25 and 35 bee gates and skip the yellow cannon when you have too few.">
+            <div className="w-28">
+              <Stepper editable value={o.hiveBees} min={1} max={50} onChange={(hiveBees) => set({ hiveBees })} />
+            </div>
+          </Row>
         </div>
 
         <div className="flex flex-col gap-3">
@@ -79,6 +93,38 @@ export default function OptionsPage() {
               />
             </div>
           </Row>
+          <Row label="Config" icon={atom} help="Reload latte.yml, after editing it by hand or copying in settings.">
+            <motion.button
+              onClick={() => {
+                setSpin((n) => n + 1);
+                reload();
+                setReloaded(true);
+                clearTimeout(reloadTimer.current);
+                reloadTimer.current = setTimeout(() => setReloaded(false), 2000);
+              }}
+              whileTap={{ scale: 0.95 }}
+              className={`${surface} flex h-8 cursor-pointer flex-row items-center justify-center gap-1.5 whitespace-nowrap border-white/10 bg-white/[0.07] px-2.5 text-sm hover:bg-white/[0.12]`}
+            >
+              <motion.span animate={{ rotate: spin * 360 }} transition={{ duration: 0.5 }} className="grid place-items-center">
+                <LuRefreshCw />
+              </motion.span>
+              <span className="grid">
+                <span className="invisible col-start-1 row-start-1">Reload config</span>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={reloaded ? "done" : "idle"}
+                    className="col-start-1 row-start-1 text-center"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.12 }}
+                  >
+                    {reloaded ? "Reloaded!" : "Reload config"}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
+            </motion.button>
+          </Row>
           {count > 1 && (
             <p className="text-sm text-white/60">
               Places {count === 2 ? "both" : `all ${count}`} around the gathering spot, a few steps apart, then walks back to the middle.
@@ -86,7 +132,7 @@ export default function OptionsPage() {
           )}
         </div>
         <div className="col-span-2 border-t border-white/10 pt-3">
-            <Row label="Movement method" icon={atom} help="How Latte travels when there's a choice, like to the Wealth Clock: the Red Cannon, or walking if it isn't unlocked yet.">
+            <Row label="Movement method" icon={atom} help="How Latte gets to fields and collectables: the Red Cannon, or walking if it isn't unlocked yet.">
               <Choices
                 stretch
                 values={["cannon", "walk"] as const}
@@ -107,7 +153,55 @@ export default function OptionsPage() {
               />
             </Row>
         </div>
+        <div className="col-span-2 border-t border-white/10 pt-3">
+          <Row
+            label="AI screenshots"
+            icon={atom}
+            help="Saves what Roblox shows every few seconds while the macro runs, into the ai_shots folder. These train Latte's AI Gather and Vic Hop, so leave it on while you macro. A JPG is about 200 KB."
+          >
+            <div className="flex flex-row items-center gap-2">
+              <AnimatePresence initial={false}>
+                {o.aiShots && (
+                  <motion.div
+                    className="flex flex-row items-center gap-2"
+                    initial={{ opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 8 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    <span className="text-sm text-white/60">every</span>
+                    <div className="w-24">
+                      <Stepper editable value={o.aiShotEvery} min={1} max={60} onChange={(aiShotEvery) => set({ aiShotEvery })} />
+                    </div>
+                    <span className="text-sm text-white/60">sec</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <button
+                onClick={() => openShots()}
+                className={`${surface} h-8 cursor-pointer border-white/10 bg-white/[0.07] px-2.5 text-sm transition-colors hover:bg-white/[0.12]`}
+              >
+                Open folder
+              </button>
+              <Switch on={o.aiShots} onChange={(aiShots) => set({ aiShots })} />
+            </div>
+          </Row>
+        </div>
       </div>
+
+      <div className={`${surface} mt-2 flex flex-col gap-2 border-white/10 bg-white/[0.03] p-3`}>
+        <Row label="Private server" icon={hive} help="Paste your private server link (from the server's settings in Roblox). After a disconnect Latte rejoins it, then the fallback, then a public server.">
+          <TextInput className="w-80" value={o.privateServer} placeholder="https://www.roblox.com/share?code=..." onChange={(privateServer) => set({ privateServer })} />
+        </Row>
+        <Row label="Fallback server" icon={hive} help="Another private server to try if the first one won't let you in.">
+          <TextInput className="w-80" value={o.fallbackServer} placeholder="optional" onChange={(fallbackServer) => set({ fallbackServer })} />
+        </Row>
+        <Row label="Never join public servers" icon={atom} help="On: Latte only ever rejoins your private servers, retrying them if they're full. Off: it tries a public server when they fail.">
+          <Switch on={o.privateOnly} onChange={(privateOnly) => set({ privateOnly })} />
+        </Row>
+      </div>
+
+      <HotbarSection o={o} set={set} />
 
       {save.error && <p className="mt-2 text-sm text-red-400">Couldn't save: {String(save.error)}</p>}
       {running && <p className="mt-2 text-sm text-white/60">Changes apply the next time you press Start.</p>}

@@ -38,20 +38,38 @@ func (e *Engine) register(L *lua.LState) {
 	L.SetGlobal("hive_slot", lua.LNumber(e.cfg.HiveSlot))
 	L.SetGlobal("move_speed", lua.LNumber(e.cfg.MoveSpeed))
 	L.SetGlobal("move_method", lua.LString(e.cfg.MoveMethod))
+	L.SetGlobal("hive_bees", lua.LNumber(e.cfg.HiveBees))
 
 	fns := map[string]lua.LGFunction{
-		"walk":        wrap(func(L *lua.LState) error { return e.Walk(float64(L.CheckNumber(1)), strArgs(L, 2)...) }),
-		"hold":        wrap(func(L *lua.LState) error { return e.Hold(strArgs(L, 1)...) }),
-		"release":     wrap(func(L *lua.LState) error { return e.Release(strArgs(L, 1)...) }),
-		"sleep":       wrap(func(L *lua.LState) error { return e.Sleep(float64(L.CheckNumber(1))) }),
-		"move":        wrap(func(L *lua.LState) error { return e.Travel(float64(L.CheckNumber(1))) }),
-		"rotate":      wrap(func(L *lua.LState) error { return e.Camera(L.CheckString(1), L.OptInt(2, 1)) }),
-		"zoom":        wrap(func(L *lua.LState) error { return e.Camera(L.CheckString(1), L.OptInt(2, 1)) }),
-		"jump":        wrap(func(L *lua.LState) error { return e.Tap("space") }),
-		"reset":       wrap(func(L *lua.LState) error { return e.Reset() }),
-		"from_slot":   wrap(func(L *lua.LState) error { return e.FromSlot(L.CheckInt(1)) }),
-		"to_slot":     wrap(func(L *lua.LState) error { return e.ToSlot(L.CheckInt(1)) }),
-		"goto_cannon": wrap(func(L *lua.LState) error { return e.GotoCannon() }),
+		"walk":    wrap(func(L *lua.LState) error { return e.Walk(float64(L.CheckNumber(1)), strArgs(L, 2)...) }),
+		"hold":    wrap(func(L *lua.LState) error { return e.Hold(strArgs(L, 1)...) }),
+		"release": wrap(func(L *lua.LState) error { return e.Release(strArgs(L, 1)...) }),
+		"sleep":   wrap(func(L *lua.LState) error { return e.Sleep(float64(L.CheckNumber(1))) }),
+		"move":    wrap(func(L *lua.LState) error { return e.Travel(float64(L.CheckNumber(1))) }),
+		"rotate":  wrap(func(L *lua.LState) error { return e.Camera(L.CheckString(1), L.OptInt(2, 1)) }),
+		"zoom":    wrap(func(L *lua.LState) error { return e.Camera(L.CheckString(1), L.OptInt(2, 1)) }),
+		"home":    wrap(func(L *lua.LState) error { return e.Home() }),
+		"jump": wrap(func(L *lua.LState) error {
+			if L.GetTop() == 0 {
+				return e.Tap("space")
+			}
+			var steps [][]any
+			for i := 1; i <= L.GetTop(); i++ {
+				t := L.CheckTable(i)
+				step := []any{float64(lua.LVAsNumber(t.RawGetInt(1)))}
+				for j := 2; j <= t.Len(); j++ {
+					step = append(step, lua.LVAsString(t.RawGetInt(j)))
+				}
+				steps = append(steps, step)
+			}
+			return e.JumpWalk(steps)
+		}),
+		"goto_ramp":    wrap(func(L *lua.LState) error { return e.GotoRamp() }),
+		"climb_cannon": wrap(func(L *lua.LState) error { return e.ClimbCannon() }),
+		"reset":        wrap(func(L *lua.LState) error { return e.Reset() }),
+		"from_slot":    wrap(func(L *lua.LState) error { return e.FromSlot(L.CheckInt(1)) }),
+		"to_slot":      wrap(func(L *lua.LState) error { return e.ToSlot(L.CheckInt(1)) }),
+		"goto_cannon":  wrap(func(L *lua.LState) error { return e.GotoCannon() }),
 		"tap": wrap(func(L *lua.LState) error {
 			for range L.OptInt(2, 1) {
 				if err := e.Tap(L.CheckString(1)); err != nil {

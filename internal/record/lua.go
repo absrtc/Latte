@@ -17,18 +17,24 @@ type op struct {
 	n    float64
 }
 
-func ToLua(events []Event, speed float64, slot int) string {
+func ToLua(events []Event, speed float64, slot int, timed bool) string {
 	sort.SliceStable(events, func(i, j int) bool { return events[i].At < events[j].At })
 	var ops []op
 	held := map[string]bool{}
 	var last time.Duration
 	for _, ev := range events {
+		if ev.Key == "land" {
+			if ev.Down {
+				timed = false
+			}
+			continue
+		}
 		camera := strings.HasPrefix(ev.Key, "cam_") || strings.HasPrefix(ev.Key, "zoom_")
 		if camera && !ev.Down {
 			continue
 		}
 		if gap := ev.At - last; gap >= 15*time.Millisecond {
-			ops = append(ops, pause(gap, held, speed))
+			ops = append(ops, pause(gap, held, speed, timed))
 			last = ev.At
 		}
 		switch {
@@ -50,8 +56,11 @@ func ToLua(events []Event, speed float64, slot int) string {
 	return render(simplify(ops), slot)
 }
 
-func pause(gap time.Duration, held map[string]bool, speed float64) op {
+func pause(gap time.Duration, held map[string]bool, speed float64, timed bool) op {
 	for _, k := range moveKeys {
+		if timed {
+			break
+		}
 		if held[k] {
 			var keys []string
 			for h := range held {

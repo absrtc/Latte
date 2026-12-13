@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -45,7 +46,7 @@ func Run(opts Options) error {
 	framed := win.FramelessFromStart()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:      filepath.Join(dataDir, "Latte", "webview"),
-		WindowOptions: webview2.WindowOptions{Title: "Latte", Width: 760, Height: 456, Center: true},
+		WindowOptions: webview2.WindowOptions{Title: "Latte", Width: 760, Height: 456, Center: true, IconId: 1},
 	})
 	framed()
 	if w == nil {
@@ -54,6 +55,9 @@ func Run(opts Options) error {
 	defer w.Destroy()
 	hwnd := uintptr(w.Window())
 	win.Shadow(hwnd)
+	if ico, err := fs.ReadFile(opts.Files, "assets/icon/app.ico"); err == nil {
+		win.SetIcon(hwnd, ico)
+	}
 
 	a := &app{w: w, opts: opts}
 	a.logger = log.New(io.MultiWriter(opts.Out, lineWriter(a.addLog)), "", log.Ldate|log.Ltime)
@@ -64,6 +68,12 @@ func Run(opts Options) error {
 	w.Bind("goSettings", a.settings)
 	w.Bind("goSaveFields", a.saveFields)
 	w.Bind("goSaveOptions", a.saveOptions)
+	w.Bind("goOpenShots", func() error {
+		if err := os.MkdirAll(engine.ShotsDir, 0o755); err != nil {
+			return err
+		}
+		return exec.Command("explorer", engine.ShotsDir).Start()
+	})
 	w.Bind("goStart", a.start)
 	w.Bind("goPause", a.togglePause)
 	w.Bind("goStop", a.stop)
@@ -95,6 +105,9 @@ func (a *app) start() error {
 	a.setState("Running")
 	go func() {
 		a.logger.Print("running gather (F1 pauses, F2 stops)")
+		if every := e.ShotEvery(); every > 0 {
+			go e.RecordShots(every)
+		}
 		err := e.Run("gather")
 		win.ReleaseAll()
 		if err != nil && !errors.Is(err, engine.ErrStopped) {

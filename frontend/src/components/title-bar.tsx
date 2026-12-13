@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { motion } from "motion/react";
+import Tooltip from "./core/tooltip";
 import { closeWindow, dragWindow, minimizeWindow, setTopmost } from "../lib/latte";
 
 type Props = { children: ReactNode };
@@ -34,6 +35,7 @@ export default function TitleBar({ children }: Props) {
 
 function Light({ color, label, onClick, active = false }: { color: string; label: string; onClick: () => void; active?: boolean }) {
   return (
+    <Tooltip text={label}>
     <motion.button
       aria-label={label}
       onClick={onClick}
@@ -45,5 +47,6 @@ function Light({ color, label, onClick, active = false }: { color: string; label
       whileTap={{ scale: 0.9 }}
       transition={{ type: "spring", stiffness: 500, damping: 25 }}
     />
+    </Tooltip>
   );
 }

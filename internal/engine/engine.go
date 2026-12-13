@@ -33,6 +33,12 @@ type Engine struct {
 	warnedStacks  bool
 	lastBuffs     Buffs
 	rot           rotation
+	pos           [2]float64
+	status        string
+	yaw           int
+	hotbarUsed    map[int]time.Time
+	lootAt        map[string]time.Time
+	bugAt         map[string]time.Time
 	invertFB      bool
 	invertLR      bool
 	ctx           context.Context
@@ -71,7 +77,9 @@ func (e *Engine) Attach() error {
 	if err != nil {
 		return err
 	}
+	e.mu.Lock()
 	e.win, e.rect = w, r
+	e.mu.Unlock()
 	return nil
 }
 

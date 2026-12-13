@@ -1,0 +1,23 @@
+if move_method == "walk" then
+  goto_ramp()
+  walk(47.25, "back", "left")
+  walk(40.5, "left")
+  walk(8.5, "back")
+  walk(43, "left")
+  walk(13, "fwd")
+else
+  goto_ramp()
+  climb_cannon()
+  hold("e")
+  sleep(100)
+  release("e")
+  hold("left")
+  hold("fwd")
+  sleep(1180)
+  tap("space", 2)
+  sleep(4950)
+  release("fwd")
+  release("left")
+  tap("space")
+  sleep(1500)
+end

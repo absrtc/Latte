@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"sort"
 )
 
@@ -12,7 +11,7 @@ var routines = map[string]func(*Engine) error{
 	"cannon": (*Engine).toCannon,
 	"clock":  (*Engine).WealthClock,
 	"gather": (*Engine).Gather,
-	"rejoin": (*Engine).rejoin,
+	"rejoin": func(e *Engine) error { return e.rejoin(e.server(1)) },
 }
 
 func Routines() []string {
@@ -80,17 +79,5 @@ func (e *Engine) useClock() error {
 }
 
 func (e *Engine) toClock() error {
-	if e.cfg.MoveMethod == "walk" {
-		return e.RunScript("paths/hive_to_clock.lua")
-	}
-	if err := e.GotoCannon(); err != nil {
-		return err
-	}
-	if locked, err := e.See("cannon_locked"); err != nil || locked {
-		return errors.Join(err, errors.New("the red cannon is locked on this account, set move_method to walk"))
-	}
-	if _, err := fs.Stat(e.fsys, "scripts/paths/cannon_to_clock.lua"); err != nil {
-		return errors.New("no cannon route to the clock yet: stand at the cannon and run latte-tools record cannon_to_clock --no-reset")
-	}
-	return e.RunScript("paths/cannon_to_clock.lua")
+	return e.RunScript("paths/to_clock.lua")
 }

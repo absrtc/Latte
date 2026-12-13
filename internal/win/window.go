@@ -1,7 +1,9 @@
 package win
 
 import (
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -244,4 +246,72 @@ func Shadow(hwnd uintptr) {
 	procDwmExtendFrame.Call(hwnd, uintptr(unsafe.Pointer(&margins)))
 	const noSize, noMove, noZOrder, frameChanged = 0x1, 0x2, 0x4, 0x20
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, noSize|noMove|noZOrder|frameChanged)
+}
+
+var (
+	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
+	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
+)
+
+func SetIcon(hwnd uintptr, ico []byte) {
+	const wmSetIcon, iconSmall, iconBig = 0x80, 0, 1
+	const smCxIcon, smCxSmIcon = 11, 49
+	big, _, _ := procGetSystemMetrics.Call(smCxIcon)
+	small, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	for _, s := range []struct{ kind, size uintptr }{{iconBig, big}, {iconSmall, small}} {
+		if h := iconFromICO(ico, int(s.size)); h != 0 {
+			procSendMessageW.Call(hwnd, wmSetIcon, s.kind, h)
+		}
+	}
+}
+
+func iconFromICO(ico []byte, want int) uintptr {
+	if len(ico) < 6 {
+		return 0
+	}
+	count := int(binary.LittleEndian.Uint16(ico[4:]))
+	best, bestSize := -1, 0
+	for i := range count {
+		e := 6 + 16*i
+		if e+16 > len(ico) {
+			return 0
+		}
+		size := int(ico[e])
+		if size == 0 {
+			size = 256
+		}
+		better := best < 0 ||
+			(size >= want && (bestSize < want || size < bestSize)) ||
+			(bestSize < want && size > bestSize)
+		if better {
+			best, bestSize = e, size
+		}
+	}
+	if best < 0 {
+		return 0
+	}
+	n := binary.LittleEndian.Uint32(ico[best+8:])
+	off := binary.LittleEndian.Uint32(ico[best+12:])
+	if int(off)+int(n) > len(ico) {
+		return 0
+	}
+	data := ico[off : off+n]
+	h, _, _ := procCreateIconFromResourceEx.Call(uintptr(unsafe.Pointer(&data[0])), uintptr(n), 1, 0x00030000, uintptr(want), uintptr(want), 0)
+	return h
+}
+
+var procShellExecuteW = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
+
+func Open(link string) error {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	target, err := syscall.UTF16PtrFromString(link)
+	if err != nil {
+		return err
+	}
+	const swShowNormal = 1
+	r, _, _ := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(target)), 0, 0, swShowNormal)
+	if r <= 32 {
+		return fmt.Errorf("couldn't open %s (error %d)", link, r)
+	}
+	return nil
 }

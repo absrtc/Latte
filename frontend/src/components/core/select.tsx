@@ -23,6 +23,10 @@ export default function Select({ value, options, onChange, labels = {}, classNam
     return () => window.removeEventListener("keydown", close);
   }, [rect]);
 
+  const last = useRef(value);
+  const dir = options.indexOf(value) >= options.indexOf(last.current) ? 1 : -1;
+  last.current = value;
+
   const menuHeight = Math.min(options.length, 6) * 32 + 8;
   const up = !!rect && rect.bottom + 4 + menuHeight > window.innerHeight - 6;
 
@@ -33,7 +37,26 @@ export default function Select({ value, options, onChange, labels = {}, classNam
         onClick={() => setRect(rect ? null : box.current!.getBoundingClientRect())}
         className={`${surface} flex h-8 cursor-pointer flex-row items-center gap-2 border-white/10 bg-white/[0.07] px-2 transition-colors hover:bg-white/[0.12] ${className}`}
       >
-        <span className="flex-1 truncate text-left">{labels[value] ?? value}</span>
+        <span className="relative h-full flex-1 overflow-hidden">
+          <AnimatePresence initial={false} custom={dir}>
+            <motion.span
+              key={value}
+              custom={dir}
+              variants={{
+                enter: (d: number) => ({ y: d > 0 ? "100%" : "-100%", opacity: 0 }),
+                show: { y: 0, opacity: 1 },
+                leave: (d: number) => ({ y: d > 0 ? "-100%" : "100%", opacity: 0 }),
+              }}
+              initial="enter"
+              animate="show"
+              exit="leave"
+              transition={{ type: "spring", stiffness: 500, damping: 35 }}
+              className="absolute inset-0 flex items-center truncate text-left"
+            >
+              {labels[value] ?? value}
+            </motion.span>
+          </AnimatePresence>
+        </span>
         <motion.span animate={{ rotate: rect ? 180 : 0 }} transition={{ duration: 0.2 }} className="text-white/50">
           <LuChevronDown />
         </motion.span>

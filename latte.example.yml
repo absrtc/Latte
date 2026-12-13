@@ -27,3 +27,35 @@ fields:
 wealth_clock: true
 sprinkler: none
 sprinkler_slot: 1
+
+# When to press each hotbar slot: off, always, gathering, start (on reaching the field) or hive, at most every N minutes.
+hotbar:
+  - {slot: 1, name: "", use: "off", every: 10}
+  - {slot: 2, name: "", use: "off", every: 10}
+  - {slot: 3, name: "", use: "off", every: 10}
+  - {slot: 4, name: "", use: "off", every: 10}
+  - {slot: 5, name: "", use: "off", every: 10}
+  - {slot: 6, name: "", use: "off", every: 10}
+  - {slot: 7, name: "", use: "off", every: 10}
+
+# Your private server link, and a fallback. Latte rejoins these after a disconnect, then a public server unless private_only.
+private_server: ""
+fallback_server: ""
+private_only: false
+
+# Collectables to grab between trips, each when its cooldown is up. Each needs a recorded route.
+loot:
+  honey_dispenser: false
+  treat_dispenser: false
+  blueberry_dispenser: false
+  strawberry_dispenser: false
+  coconut_dispenser: false
+  royal_jelly_dispenser: false
+  glue_dispenser: false
+  ant_pass: false
+  robo_pass: false
+  honeystorm: false
+
+# Save a screenshot every ai_shot_every seconds while running, to ai_shots/, for training Latte's AI.
+ai_shots: false
+ai_shot_every: 5

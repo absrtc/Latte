@@ -23,7 +23,8 @@ import (
 	"latte/internal/win"
 )
 
-const usage = `latte-tools record <name> [--no-reset] record yourself walking a route into scripts/paths/<name>.lua; F3 stops
+const usage = `latte-tools record <name> [--no-reset] [--cannon]  record a route into scripts/paths/<name>.lua; F3 stops
+                                       --cannon: walks you to the cannon first; flight is timed until you press F4 on landing
 latte-tools check                      list which prompts are on screen, your speed and bag
 latte-tools shot [name]                save a screenshot of Roblox to shots/
 latte-tools crop <shot> <name> [x y w h]  turn a prompt screenshot into a template in assets/templates/
@@ -65,8 +66,19 @@ func main() {
 }
 
 func recordRoute(logger *log.Logger, args []string) error {
-	if len(args) == 0 || len(args) > 2 || (len(args) == 2 && args[1] != "--no-reset") {
-		return errors.New("usage: latte-tools record <name> [--no-reset]")
+	noReset, cannon := false, false
+	for _, a := range args[min(1, len(args)):] {
+		switch a {
+		case "--no-reset":
+			noReset = true
+		case "--cannon":
+			cannon = true
+		default:
+			return errors.New("usage: latte-tools record <name> [--no-reset] [--cannon]")
+		}
+	}
+	if len(args) == 0 {
+		return errors.New("usage: latte-tools record <name> [--no-reset] [--cannon]")
 	}
 	out := filepath.Join("scripts", "paths", args[0]+".lua")
 	if _, err := os.Stat(out); err == nil {
@@ -76,7 +88,7 @@ func recordRoute(logger *log.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(args) == 1 {
+	if !noReset {
 		ctx, stop := context.WithCancel(context.Background())
 		go watchStopKey(stop)
 		e, err := engine.New(ctx, cfg, latte.Files(), logger)
@@ -85,6 +97,12 @@ func recordRoute(logger *log.Logger, args []string) error {
 		}
 		if err := e.Reset(); err != nil {
 			return err
+		}
+		if cannon {
+			logger.Print("walking to the cannon")
+			if err := e.GotoCannon(); err != nil {
+				return err
+			}
 		}
 		stop()
 		win.ReleaseAll()
@@ -95,7 +113,11 @@ func recordRoute(logger *log.Logger, args []string) error {
 
 	ctx, stop := context.WithCancel(context.Background())
 	go watchStopKey(stop)
-	logger.Print("recording: walk the route now, press F3 when you're there")
+	if cannon {
+		logger.Print("recording: press E to launch, fly there, press F4 the moment you land, walk to the spot, then F3")
+	} else {
+		logger.Print("recording: walk the route now, press F3 when you're there")
+	}
 	events := record.Record(ctx)
 	if len(events) == 0 {
 		return errors.New("nothing was recorded")
@@ -104,10 +126,10 @@ func recordRoute(logger *log.Logger, args []string) error {
 		return err
 	}
 	slot := cfg.HiveSlot
-	if len(args) == 2 {
+	if noReset || cannon {
 		slot = 0
 	}
-	text := record.ToLua(events, cfg.MoveSpeed, slot)
+	text := record.ToLua(events, cfg.MoveSpeed, slot, cannon)
 	if strings.HasSuffix(args[0], "_to_hive") {
 		text = trimEndTaps(text)
 		text += fmt.Sprintf("to_slot(%d)\n", cfg.HiveSlot)
