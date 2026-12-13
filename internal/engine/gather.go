@@ -1,0 +1,372 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+
+	lua "github.com/yuin/gopher-lua"
+
+	"latte/internal/config"
+	"latte/internal/win"
+)
+
+const (
+	maxGather   = 15 * time.Minute
+	maxConvert  = 10 * time.Minute
+	missingBags = 5
+	stuckRuns   = 4
+	maxFails    = 5
+)
+
+func (e *Engine) Gather() error {
+	if _, err := e.nextField(); err != nil {
+		return err
+	}
+	var lastClock time.Time
+	fails := 0
+	for trip := 1; ; trip++ {
+		if e.cfg.Clock && time.Since(lastClock) > time.Hour {
+			e.report("Wealth Clock", false)
+			if err := e.WealthClock(); err != nil {
+				if e.ctx.Err() != nil {
+					return ErrStopped
+				}
+				e.Log.Printf("wealth clock run failed: %v", err)
+			}
+			lastClock = time.Now()
+		}
+
+		f, err := e.nextField()
+		if err != nil {
+			return err
+		}
+		e.Log.Printf("trip %d: going to %s (%s)", trip, fieldName(f.Field), f.Pattern)
+		start := time.Now()
+		err = e.trip(f)
+		if e.ctx.Err() != nil {
+			return ErrStopped
+		}
+		if err == nil {
+			fails = 0
+			e.Log.Printf("trip %d done in %s", trip, time.Since(start).Round(time.Second))
+			continue
+		}
+		e.Log.Printf("trip %d failed: %v", trip, err)
+		win.ReleaseAll()
+		e.report("Recovering", false)
+		if ok, rerr := e.recover(); rerr != nil {
+			return errors.Join(err, rerr)
+		} else if ok {
+			fails = 0
+			continue
+		}
+		if fails++; fails >= maxFails {
+			return fmt.Errorf("%d trips in a row failed, stopping: %w", fails, err)
+		}
+		if err := e.Sleep(3000); err != nil {
+			return err
+		}
+	}
+}
+
+func (e *Engine) trip(f config.Field) error {
+	name := fieldName(f.Field)
+	e.report("Resetting", false)
+	if err := e.Reset(); err != nil {
+		return err
+	}
+	if err := e.convert(); err != nil {
+		return err
+	}
+	e.report("Walking to "+name, false)
+	if err := e.RunScript("paths/hive_to_" + f.Field + ".lua"); err != nil {
+		return err
+	}
+	if err := e.toSpot(f, false); err != nil {
+		return err
+	}
+	if err := e.placeSprinklers(); err != nil {
+		return err
+	}
+	if err := e.gatherUntilFull(f); err != nil {
+		return err
+	}
+	e.report("Walking home", false)
+	if err := e.toSpot(f, true); err != nil {
+		return err
+	}
+	return e.walkHome(f.Field)
+}
+
+func (e *Engine) walkHome(field string) error {
+	if err := e.RunScript("paths/" + field + "_to_hive.lua"); err != nil {
+		return err
+	}
+	ok, err := e.steady("hive", 2000)
+	if err == nil && !ok {
+		e.Log.Print("walked back but the hive isn't in front of me, looking for it")
+		ok, err = e.findHive()
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		e.Log.Print("couldn't find the hive; resetting, which loses this bag's pollen")
+		return nil
+	}
+	return e.convert()
+}
+
+func (e *Engine) findHive() (bool, error) {
+	if ok, err := e.WalkUntil(2, "hive_make", "fwd"); ok || err != nil {
+		return ok, err
+	}
+	const step = 2.5
+	for i := 1; i <= 6; i++ {
+		dir := "right"
+		if i%2 == 0 {
+			dir = "left"
+		}
+		if ok, err := e.WalkUntil(step*float64(i), "hive_make", dir); ok || err != nil {
+			if ok {
+				e.Log.Print("found the hive")
+			}
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+func (e *Engine) gatherUntilFull(f config.Field) error {
+	if !e.win.Focused() {
+		return ErrFocus
+	}
+	pattern := "patterns/" + f.Pattern + ".lua"
+	globals := map[string]lua.LValue{"length": lua.LNumber(f.Length), "width": lua.LNumber(f.Width)}
+	full := f.Backpack / 100
+	limit := maxGather
+	if f.Minutes > 0 {
+		limit = min(limit, fieldTime(f)-e.rot.spent)
+	}
+	e.gatherMouse()
+	win.MouseDown()
+	e.invertFB, e.invertLR = f.InvertFB, f.InvertLR
+	defer func() {
+		win.MouseUp()
+		e.invertFB, e.invertLR = false, false
+	}()
+
+	began, spentBefore := e.now(), e.rot.spent
+	e.report("Gathering: "+fieldName(f.Field), true)
+	defer func() {
+		e.rot.spent = spentBefore + e.now().Sub(began)
+		if f.Minutes > 0 && e.rot.spent >= fieldTime(f) {
+			e.report("Gathering Complete", false)
+		} else {
+			e.report("Gathering: "+fieldName(f.Field), false)
+		}
+	}()
+
+	start, blind := time.Now(), 0
+	var history []float64
+	for {
+		if err := e.runScript(pattern, globals); err != nil {
+			return err
+		}
+		if e.state() != inGame {
+			return errDisconnected
+		}
+		bag := e.Bag()
+		switch {
+		case bag < 0:
+			if _, err := e.Capture(); errors.Is(err, win.ErrNoScreen) {
+				return err
+			}
+			if blind++; blind >= missingBags {
+				return errors.New("can't see the pollen bar at the top of the screen")
+			}
+		case bag >= full:
+			e.Log.Printf("bag full after %s", time.Since(start).Round(time.Second))
+			return nil
+		default:
+			blind = 0
+			history = append(history, bag)
+			if n := len(history); n > stuckRuns && bag-history[n-1-stuckRuns] < 0.005 {
+				e.Log.Printf("bag hasn't grown in %d pattern runs (%.0f%%), probably out of the field; heading home", stuckRuns, bag*100)
+				return nil
+			}
+		}
+		if e.now().Sub(began) >= limit {
+			if limit < maxGather {
+				e.Log.Printf("time's up in %s, going to convert at %.0f%%", fieldName(f.Field), bag*100)
+			} else {
+				e.Log.Printf("gathered for %s, going to convert at %.0f%%", maxGather, bag*100)
+			}
+			return nil
+		}
+	}
+}
+
+func (e *Engine) toSpot(f config.Field, back bool) error {
+	keys := config.Starts[f.Start]
+	turn, turnBy := "right", f.Rotate
+	if turnBy < 0 {
+		turn, turnBy = "left", -turnBy
+	}
+	if back {
+		reversed := make([]string, len(keys))
+		for i, k := range keys {
+			reversed[i] = opposite[k]
+		}
+		keys = reversed
+		turn = opposite[turn]
+	}
+	walk := func() error {
+		if len(keys) == 0 || f.Distance == 0 {
+			return nil
+		}
+		return e.Walk(f.Distance, keys...)
+	}
+	camera := func() error { return e.Camera(turn, turnBy) }
+	steps := []func() error{camera, walk}
+	if back {
+		steps = []func() error{walk, camera}
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var sprinklerSpots = map[int][][2]float64{
+	1: {{0, 0}},
+	2: {{-3, 0}, {3, 0}},
+	3: {{0, 3}, {-3, -2}, {3, -2}},
+	4: {{-3, 3}, {3, 3}, {3, -3}, {-3, -3}},
+}
+
+func (e *Engine) placeSprinklers() error {
+	n := config.Sprinklers[e.cfg.Sprinkler]
+	if n == 0 {
+		return nil
+	}
+	e.report("Placing sprinklers", false)
+	key := strconv.Itoa(e.cfg.SprinklerKey)
+	x, y := 0.0, 0.0
+	for _, p := range sprinklerSpots[n] {
+		if err := e.walkBy(p[0]-x, p[1]-y); err != nil {
+			return err
+		}
+		x, y = p[0], p[1]
+		if err := e.Tap(key); err != nil {
+			return err
+		}
+		if err := e.Sleep(600); err != nil {
+			return err
+		}
+	}
+	return e.walkBy(-x, -y)
+}
+
+func (e *Engine) walkBy(dx, dy float64) error {
+	for _, step := range []struct {
+		d        float64
+		pos, neg string
+	}{{dx, "right", "left"}, {dy, "fwd", "back"}} {
+		if step.d == 0 {
+			continue
+		}
+		dir := step.pos
+		if step.d < 0 {
+			dir = step.neg
+		}
+		if err := e.Walk(math.Abs(step.d), dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const convertSettle = 20000
+
+func (e *Engine) convert() error {
+	if empty, err := e.bagEmpty(); err != nil || empty {
+		return err
+	}
+	if ok, err := e.WaitFor("hive_make", true, 3000); err != nil || !ok {
+		return errors.Join(err, fmt.Errorf(`at the hive but there's no "Make Honey" prompt (bag reads %.0f%%)`, e.Bag()*100))
+	}
+	if err := e.Tap("e"); err != nil {
+		return err
+	}
+	e.Log.Printf("converting (bag %.0f%%)", e.Bag()*100)
+	e.report("Converting", false)
+	start, empty, idle := time.Now(), 0, 0
+	for time.Since(start) < maxConvert {
+		if err := e.Sleep(1000); err != nil {
+			return err
+		}
+		if done, err := e.See("hive_collect"); err != nil {
+			return err
+		} else if done {
+			return e.converted(start)
+		}
+		making, err := e.See("hive_stop")
+		if err != nil {
+			return err
+		}
+		stalled, err := e.See("hive_make")
+		if err != nil {
+			return err
+		}
+		bag := e.Bag()
+		if !stalled {
+			idle = 0
+		}
+		switch {
+		case stalled:
+			if idle++; idle >= 2 {
+				e.Log.Printf("honey making stopped at %.0f%%, starting it again", bag*100)
+				if err := e.Tap("e"); err != nil {
+					return err
+				}
+				idle = 0
+			}
+			empty = 0
+		case !making && bag >= 0 && bag < 0.01:
+			if empty++; empty >= 3 {
+				return e.converted(start)
+			}
+		default:
+			empty = 0
+		}
+	}
+	return fmt.Errorf("bag still not empty after converting for %s (reads %.0f%%)", maxConvert, e.Bag()*100)
+}
+
+func (e *Engine) converted(start time.Time) error {
+	e.Log.Printf("converted in %s, letting the last honey in", time.Since(start).Round(time.Second))
+	e.report("Finishing converting", false)
+	return e.Sleep(convertSettle)
+}
+
+func (e *Engine) bagEmpty() (bool, error) {
+	if collect, err := e.See("hive_collect"); err != nil || collect {
+		return collect, err
+	}
+	bag := e.Bag()
+	if bag < 0 || bag >= 0.01 {
+		return false, nil
+	}
+	offer, err := e.See("hive_make")
+	return !offer, err
+}
+
+func (e *Engine) gatherMouse() {
+	win.MoveMouse(e.rect.X+e.rect.W/2, e.rect.Y+e.rect.H*3/4)
+}

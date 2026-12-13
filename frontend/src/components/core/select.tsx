@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { LuCheck, LuChevronDown } from "react-icons/lu";
+import { surface } from "./button";
+
+type Props = {
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+  labels?: Record<string, string>;
+  className?: string;
+};
+
+export default function Select({ value, options, onChange, labels = {}, className = "" }: Props) {
+  const box = useRef<HTMLButtonElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+
+  useEffect(() => {
+    if (!rect) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setRect(null);
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [rect]);
+
+  const menuHeight = Math.min(options.length, 6) * 32 + 8;
+  const up = !!rect && rect.bottom + 4 + menuHeight > window.innerHeight - 6;
+
+  return (
+    <>
+      <button
+        ref={box}
+        onClick={() => setRect(rect ? null : box.current!.getBoundingClientRect())}
+        className={`${surface} flex h-8 cursor-pointer flex-row items-center gap-2 border-white/10 bg-white/[0.07] px-2 transition-colors hover:bg-white/[0.12] ${className}`}
+      >
+        <span className="flex-1 truncate text-left">{labels[value] ?? value}</span>
+        <motion.span animate={{ rotate: rect ? 180 : 0 }} transition={{ duration: 0.2 }} className="text-white/50">
+          <LuChevronDown />
+        </motion.span>
+      </button>
+
+      {createPortal(
+        <AnimatePresence>
+          {rect && (
+            <>
+              <div className="fixed inset-0 z-[90]" onPointerDown={() => setRect(null)} />
+              <motion.div
+                initial={{ opacity: 0, y: up ? 6 : -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: up ? 6 : -6, scale: 0.98 }}
+                transition={{ duration: 0.15, ease: "easeOut" }}
+                className={`${surface} fixed z-[95] flex flex-col overflow-y-auto border-white/10 bg-zinc-700 p-1 text-white`}
+                style={{
+                  left: rect.left,
+                  width: rect.width,
+                  maxHeight: menuHeight,
+                  ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+                  transformOrigin: up ? "bottom" : "top",
+                }}
+              >
+                {options.map((o) => (
+                  <button
+                    key={o}
+                    onClick={() => {
+                      onChange(o);
+                      setRect(null);
+                    }}
+                    className={`flex h-7 shrink-0 cursor-pointer flex-row items-center gap-2 rounded px-2 text-left transition-colors ${
+                      o === value ? "bg-sky-600" : "hover:bg-white/10"
+                    }`}
+                  >
+                    <span className="flex-1 truncate">{labels[o] ?? o}</span>
+                    {o === value && <LuCheck />}
+                  </button>
+                ))}
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  );
+}

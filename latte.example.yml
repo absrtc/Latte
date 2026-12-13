@@ -1,0 +1,29 @@
+hive_slot: 1
+move_speed: 28
+move_method: cannon
+fields:
+  - field: dandelion
+    pattern: zigzag
+    minutes: 15
+    backpack: 95
+    length: 8
+    width: 4
+    start: center
+    distance: 0
+    invert_fb: false
+    invert_lr: false
+    rotate: 0
+  - field: mushroom
+    pattern: zigzag
+    minutes: 0
+    backpack: 95
+    length: 8
+    width: 4
+    start: center
+    distance: 0
+    invert_fb: false
+    invert_lr: false
+    rotate: 0
+wealth_clock: true
+sprinkler: none
+sprinkler_slot: 1

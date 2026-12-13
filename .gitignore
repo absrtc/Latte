@@ -1,0 +1,14 @@
+*.exe
+*.log
+latte.yml
+shots/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+.vscode/
+.idea/
+.env
+Thumbs.db
+desktop.ini
+.DS_Store
+*~
