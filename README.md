@@ -7,7 +7,7 @@ Latte is an open-source Bee Swarm Simulator macro written in **Go**.
 There are walking patterns to fields in the no-bee zone, other walking patterns are yet to be added.
 > All cannon patterns are/will be supported by this macro.
 
-You need **[Go](https://go.dev)** and **[Bun (or [Node.JS](https://nodejs.org))](https://bun.com)** to build this solution. Use the commands provided.
+You need **[Go](https://go.dev)** and **[Bun](https://bun.com)** (or [Node.JS](https://nodejs.org)) to build this solution. Use the commands provided.
 
 ## Issues
 Issues are greatly supported as they help improve the macro. Add context to your issues and a way to reproduce said issue (if applicable) so we're able to test.
