@@ -33,10 +33,9 @@ jobs:
       - name: Check
         run: go vet ./...
 
-      - name: Build latte.exe and latte-ai-studio.exe
+      - name: Build latte.exe
         run: |
           go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/latte.exe ./cmd/latte
-          go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/latte-ai-studio.exe ./cmd/studio
 
       - name: Package
         shell: pwsh
@@ -59,4 +58,4 @@ jobs:
           $tag = "build-${{ github.run_number }}"
           $title = (git log -1 --format=%s)
           $notes = "Built from $short.`n`nDownload Latte-windows.zip, unzip it anywhere and run latte.exe."
-          gh release create $tag Latte-windows.zip --title "Latte build ${{ github.run_number }}: $title" --notes $notes --target ${{ github.sha }}
+          gh release create $tag Latte-windows.zip --title "Latte ${{ github.run_number }}: $title" --notes $notes --target ${{ github.sha }}
