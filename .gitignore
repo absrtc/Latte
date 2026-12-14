@@ -23,3 +23,9 @@ ai/labels/
 ai/dataset/
 ai/runs/
 ai/models/
+ai/test-results/
+cmd/studio/
+internal/studio/
+frontend/src/components/studio/
+frontend/src/lib/studio.ts
+build-studio.bat

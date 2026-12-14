@@ -174,6 +174,7 @@ declare global {
     goOpenLatte?: Bound;
     goOverlayReady?: Bound;
     __latteOverlay?: "status" | "stats" | "collect";
+    __latteStudio?: boolean;
     goResetOverlay?: Bound;
   }
 }
