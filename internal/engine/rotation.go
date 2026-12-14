@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ type Progress struct {
 	Index     int     `json:"index"`
 	Spent     float64 `json:"spent"`
 	Gathering bool    `json:"gathering"`
+	Bag       float64 `json:"bag"`
 }
 
 type rotation struct {
@@ -36,10 +38,25 @@ func (e *Engine) fields() []config.Field {
 
 func (e *Engine) report(status string, gathering bool) {
 	e.mu.Lock()
-	e.status = status
+	e.status, e.gathering = status, gathering
+	bag := e.bag
 	e.mu.Unlock()
 	if e.OnProgress != nil {
-		e.OnProgress(Progress{Status: status, Index: e.rot.index, Spent: e.rot.spent.Seconds(), Gathering: gathering})
+		e.OnProgress(Progress{Status: status, Index: e.rot.index, Spent: e.rot.spent.Seconds(), Gathering: gathering, Bag: bag})
+	}
+}
+
+func (e *Engine) reportBag(bag float64) {
+	if bag < 0 {
+		return
+	}
+	e.mu.Lock()
+	changed := math.Abs(bag-e.bag) >= 0.01
+	e.bag = bag
+	status, gathering := e.status, e.gathering
+	e.mu.Unlock()
+	if changed {
+		e.report(status, gathering)
 	}
 }
 

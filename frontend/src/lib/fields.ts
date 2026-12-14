@@ -49,10 +49,9 @@ export const newField = (id: string, pattern: string): Field => ({
   invertLR: false,
   rotate: 0,
   shiftLock: false,
+  driftCheck: true,
 });
 
-export const needsShiftLock = new Set(["kettle"]);
-
 export const patternPresets: Record<string, Partial<Field>> = {
-  kettle: { start: "nw", distance: 7, rotate: 4, shiftLock: true },
+  kettle: { start: "nw", distance: 7, rotate: 4, shiftLock: true, driftCheck: true },
 };

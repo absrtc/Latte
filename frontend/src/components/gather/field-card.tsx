@@ -2,7 +2,7 @@ import { useEffect, useState, type Ref } from "react";
 import { AnimatePresence, Reorder, motion, useDragControls } from "motion/react";
 import { LuGripVertical, LuInfinity, LuPencil, LuTrash2, LuTriangleAlert } from "react-icons/lu";
 import type { Field } from "../../lib/latte";
-import { useMacro } from "../../lib/latte/store";
+import { useView } from "../../lib/latte/store";
 import { fieldInfo } from "../../lib/fields";
 import { surface } from "../core/button";
 import Ring from "../core/ring";
@@ -34,10 +34,11 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
   const { field, pattern, minutes } = row.field;
   const info = fieldInfo(field);
 
-  const running = useMacro((s) => s.state !== "Stopped");
-  const live = useMacro((s) => (s.progress?.index === index ? s.progress : null));
-  const progressAt = useMacro((s) => s.progressAt);
-  const ticking = useMacro((s) => s.state === "Running") && !!live?.gathering;
+  const view = useView();
+  const running = view.state !== "Stopped";
+  const live = view.progress?.index === index ? view.progress : null;
+  const progressAt = view.progressAt;
+  const ticking = view.state === "Running" && !!live?.gathering;
   const active = running && !!live;
 
   const [now, setNow] = useState(Date.now());
@@ -50,8 +51,9 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
 
   const total = minutes * 60;
   const done = active && minutes > 0 && spent >= total;
-  const time = minutes > 0 ? clock(active ? total - spent : total) : <LuInfinity className="text-2xl" />;
-  const ring = minutes > 0 ? (active ? spent / total : 0) : active && ticking ? "spin" : 0;
+  const time = minutes > 0 ? clock(active ? total - spent : total) : <LuInfinity className="text-xl" />;
+  const bag = live?.bag ?? -1;
+  const ring = minutes > 0 ? (active ? spent / total : 0) : active ? (bag >= 0 ? bag : ticking ? "spin" : 0) : 0;
 
   return (
     <Reorder.Item
@@ -96,22 +98,27 @@ export default function FieldCard({ row, index, missing, onEdit, onRemove, onDra
             transition={{ type: "spring", stiffness: 500, damping: 18 }}
           />
         ) : (
-          <motion.span key="ring" exit={{ scale: 0 }} transition={{ duration: 0.15 }}>
-            <Ring value={ring} active={active} />
+          <motion.span key="ring" className="grid shrink-0 place-items-center" exit={{ scale: 0 }} transition={{ duration: 0.15 }}>
+            <Tooltip text={`Backpack ${Math.round(bag * 100)}%`} enabled={minutes === 0 && active && bag >= 0} className="grid place-items-center">
+              <Ring value={ring} active={active} />
+            </Tooltip>
           </motion.span>
         )}
       </AnimatePresence>
       <span className="flex flex-row items-center gap-1.5 text-white/70">
-        {done ? <span className="text-green-300">Gathering Complete</span> : time} - {pattern.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+        {done ? <span className="text-green-300">Gathering Complete</span> : <>Gathering for: <span className="flex flex-row items-center text-white">{time}</span></>}
       </span>
 
-      <span className="ml-auto flex flex-row items-center gap-1.5">
-        {missing && (
-          <Tooltip text={missing}>
-            <LuTriangleAlert className="text-amber-400" />
-          </Tooltip>
-        )}
-        {info.name}
+      <span className="ml-auto flex flex-col items-end leading-tight">
+        <span className="flex flex-row items-center gap-1.5">
+          {missing && (
+            <Tooltip text={missing}>
+              <LuTriangleAlert className="text-amber-400" />
+            </Tooltip>
+          )}
+          {info.name}
+        </span>
+        <span className="text-xs text-white/50">{pattern.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}</span>
       </span>
       {info.stamp && <img src={info.stamp} alt="" className="size-9" draggable={false} />}
       <span className="flex flex-row items-center gap-1">

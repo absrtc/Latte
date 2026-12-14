@@ -7,12 +7,13 @@ import atom from "../../assets/icons/atom.webp";
 import warning from "../../assets/icons/warning.webp";
 import Dialog from "../core/dialog";
 import { AnimatePresence, motion } from "motion/react";
-import { openShots, type Options, type Sprinkler } from "../../lib/latte";
+import { type Balloon, type Options, type Sprinkler } from "../../lib/latte";
 import Switch from "../core/switch";
 import TextInput from "../core/text-input";
 import HotbarSection from "./hotbar-section";
 import { useReloadSettings, useSaveOptions, useSettings } from "../../lib/latte/settings";
-import { LuRefreshCw } from "react-icons/lu";
+import { LuGamepad2, LuMonitor, LuRefreshCw } from "react-icons/lu";
+import RemoteDesktop from "./remote-desktop";
 import { useMacro } from "../../lib/latte/store";
 import { surface } from "../core/button";
 import Help from "../core/help";
@@ -31,7 +32,55 @@ const sprinklers: Record<Sprinkler, string> = {
 const slotLabels = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), `Slot ${n}`]));
 const sprinklerCount: Record<Sprinkler, number> = { none: 0, basic: 1, silver: 2, golden: 3, diamond: 4, supreme: 1 };
 
+const sections = [
+  { id: "game", label: "Game", icon: LuGamepad2 },
+  { id: "rdp", label: "Remote Desktop", icon: LuMonitor },
+] as const;
+
 export default function OptionsPage() {
+  const [section, setSection] = useState<(typeof sections)[number]["id"]>("game");
+  return (
+    <div className="flex h-full flex-row">
+      <nav className="flex w-48 shrink-0 flex-col gap-1 border-r border-white/10 p-2">
+        {sections.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setSection(id)}
+            className={`relative flex h-9 cursor-pointer flex-row items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-left transition-colors ${
+              section === id ? "text-white" : "text-white/60 hover:text-white"
+            }`}
+          >
+            {section === id && (
+              <motion.span
+                layoutId="options-section"
+                className="absolute inset-0 rounded-md border border-white/10 bg-white/[0.08]"
+                transition={{ type: "spring", stiffness: 500, damping: 40 }}
+              />
+            )}
+            <Icon className="relative shrink-0" />
+            <span className="relative">{label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="relative min-w-0 flex-1 overflow-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={section}
+            className="h-full"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
+          >
+            {section === "game" ? <GameOptions /> : <RemoteDesktop />}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+function GameOptions() {
   const settings = useSettings();
   const save = useSaveOptions();
   const reload = useReloadSettings();
@@ -49,7 +98,7 @@ export default function OptionsPage() {
 
   return (
     <div className="h-full overflow-y-auto p-2">
-      <div className={`${surface} grid grid-cols-2 gap-x-6 gap-y-3 border-white/10 bg-white/[0.03] p-3`}>
+      <div className={`${surface} flex flex-col gap-3 border-white/10 bg-white/[0.03] p-3`}>
         <div className="flex flex-col gap-3">
           <Row label="Hive slot" icon={hive} help="The hive you claim, 1-6. Facing the hives, slot 1 is furthest right. If it's taken after a rejoin, Latte uses the one it gets until it restarts.">
             <Select
@@ -68,6 +117,38 @@ export default function OptionsPage() {
           <Row label="Bees" icon={hive} help="How many bees are in your hive. Routes go around the 25 and 35 bee gates and skip the yellow cannon when you have too few.">
             <div className="w-28">
               <Stepper editable value={o.hiveBees} min={1} max={50} onChange={(hiveBees) => set({ hiveBees })} />
+            </div>
+          </Row>
+          <Row label="Convert wait (sec)" icon={hive} help="How long to stay at the hive after your bag is empty, so the last honey your bees are carrying goes in.">
+            <div className="w-28">
+              <Stepper editable value={o.convertWait} min={0} max={120} onChange={(convertWait) => set({ convertWait })} />
+            </div>
+          </Row>
+          <Row label="Balloon" icon={cloud} help="Whether to also wait for your hive balloon to convert after the bag. The hive keeps making honey from the balloon until it's empty, up to 10 minutes. Like Natro's Convert Balloon.">
+            <div className="flex flex-row items-center gap-2">
+              <AnimatePresence initial={false}>
+                {o.balloon === "every" && (
+                  <motion.div
+                    className="flex flex-row items-center gap-2"
+                    initial={{ opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 8 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    <div className="w-24">
+                      <Stepper editable value={o.balloonEvery} min={1} max={600} onChange={(balloonEvery) => set({ balloonEvery })} />
+                    </div>
+                    <span className="text-sm text-white/60">min</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <Select
+                className="w-40"
+                value={o.balloon}
+                options={["never", "every", "always"]}
+                labels={{ never: "Never", every: "Every...", always: "Every trip" }}
+                onChange={(v) => set({ balloon: v as Balloon })}
+              />
             </div>
           </Row>
         </div>
@@ -131,7 +212,7 @@ export default function OptionsPage() {
             </p>
           )}
         </div>
-        <div className="col-span-2 border-t border-white/10 pt-3">
+        <div className="border-t border-white/10 pt-3">
             <Row label="Movement method" icon={atom} help="How Latte gets to fields and collectables: the Red Cannon, or walking if it isn't unlocked yet.">
               <Choices
                 stretch
@@ -153,7 +234,7 @@ export default function OptionsPage() {
               />
             </Row>
         </div>
-        <div className="col-span-2 border-t border-white/10 pt-3">
+        <div className="border-t border-white/10 pt-3">
           <Row
             label="AI screenshots"
             icon={atom}
@@ -177,12 +258,6 @@ export default function OptionsPage() {
                   </motion.div>
                 )}
               </AnimatePresence>
-              <button
-                onClick={() => openShots()}
-                className={`${surface} h-8 cursor-pointer border-white/10 bg-white/[0.07] px-2.5 text-sm transition-colors hover:bg-white/[0.12]`}
-              >
-                Open folder
-              </button>
               <Switch on={o.aiShots} onChange={(aiShots) => set({ aiShots })} />
             </div>
           </Row>

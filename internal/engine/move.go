@@ -57,6 +57,23 @@ func (e *Engine) Tap(k string) error {
 	return err
 }
 
+func (e *Engine) QuickTaps(k string, n int) error {
+	for range n {
+		if err := e.Hold(k); err != nil {
+			return err
+		}
+		err := e.Sleep(15)
+		e.Release(k)
+		if err != nil {
+			return err
+		}
+		if err := e.Sleep(15); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (e *Engine) Travel(tiles float64) error {
 	_, err := e.travel(tiles, nil)
 	return err
@@ -112,10 +129,6 @@ func (e *Engine) speedNow() float64 {
 	if b != e.lastBuffs {
 		e.Log.Printf("speed %.1f %+v", v, b)
 		e.lastBuffs = b
-	}
-	if b.Unread && !e.warnedStacks {
-		e.Log.Print("haste has a stack number Latte can't read yet, counting it as 1 stack")
-		e.warnedStacks = true
 	}
 	return v
 }

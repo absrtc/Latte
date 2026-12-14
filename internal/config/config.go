@@ -18,6 +18,9 @@ type Config struct {
 	HiveBees     int             `yaml:"hive_bees"`
 	Fields       []Field         `yaml:"fields"`
 	Clock        bool            `yaml:"wealth_clock"`
+	ConvertWait  float64         `yaml:"convert_wait"`
+	Balloon      string          `yaml:"balloon"`
+	BalloonEvery float64         `yaml:"balloon_every"`
 	Sprinkler    string          `yaml:"sprinkler"`
 	SprinklerKey int             `yaml:"sprinkler_slot"`
 	AIShots      bool            `yaml:"ai_shots"`
@@ -26,6 +29,7 @@ type Config struct {
 	Server       string          `yaml:"private_server"`
 	Fallback     string          `yaml:"fallback_server"`
 	PrivateOnly  bool            `yaml:"private_only"`
+	RDPAccount   string          `yaml:"rdp_account"`
 	Loot         map[string]bool `yaml:"loot"`
 	Kill         map[string]bool `yaml:"kill"`
 	KillLoot     bool            `yaml:"kill_loot"`
@@ -48,6 +52,7 @@ type Field struct {
 	InvertLR bool    `yaml:"invert_lr" json:"invertLR"`
 	Rotate   int     `yaml:"rotate" json:"rotate"`
 	Shift    bool    `yaml:"shift_lock" json:"shiftLock"`
+	Drift    bool    `yaml:"drift_check" json:"driftCheck"`
 
 	AI          bool     `yaml:"ai_gather,omitempty" json:"aiGather"`
 	AIMarks     bool     `yaml:"ai_precise_marks,omitempty" json:"aiPreciseMarks"`
@@ -91,7 +96,14 @@ var Collectables = map[string]float64{
 	"gummy_beacon":          8,
 }
 
-var NeedsShiftLock = map[string]bool{"kettle": true}
+var PatternLocks = map[string]Field{"kettle": {Start: "nw", Distance: 7, Rotate: 4, Shift: true, Drift: true}}
+
+func (f Field) Locked() Field {
+	if l, ok := PatternLocks[f.Pattern]; ok {
+		f.Start, f.Distance, f.Rotate, f.Shift, f.Drift = l.Start, l.Distance, l.Rotate, l.Shift, l.Drift
+	}
+	return f
+}
 
 var Seasonal = map[string]bool{
 	"wreath": true, "stockings": true, "feast": true, "gingerbread": true, "snow_machine": true,
@@ -111,6 +123,9 @@ var Starts = map[string][]string{
 }
 
 func (f Field) withDefaults() Field {
+	if f.Pattern == "intelli" {
+		f.Pattern = "kettle"
+	}
 	if f.Backpack == 0 {
 		f.Backpack = 95
 	}
@@ -160,6 +175,9 @@ type Options struct {
 	MoveMethod   string          `json:"moveMethod"`
 	HiveBees     int             `json:"hiveBees"`
 	Clock        bool            `json:"wealthClock"`
+	ConvertWait  float64         `json:"convertWait"`
+	Balloon      string          `json:"balloon"`
+	BalloonEvery float64         `json:"balloonEvery"`
 	Sprinkler    string          `json:"sprinkler"`
 	SprinklerKey int             `json:"sprinklerSlot"`
 	AIShots      bool            `json:"aiShots"`
@@ -168,6 +186,7 @@ type Options struct {
 	Server       string          `json:"privateServer"`
 	Fallback     string          `json:"fallbackServer"`
 	PrivateOnly  bool            `json:"privateOnly"`
+	RDPAccount   string          `json:"rdpAccount"`
 	Loot         map[string]bool `json:"loot"`
 	Kill         map[string]bool `json:"kill"`
 	KillLoot     bool            `json:"killLoot"`
@@ -179,7 +198,8 @@ func (c Config) Options() Options {
 		HiveSlot: c.HiveSlot, MoveSpeed: c.MoveSpeed, MoveMethod: c.MoveMethod, HiveBees: c.HiveBees, Clock: c.Clock,
 		Sprinkler: c.Sprinkler, SprinklerKey: c.SprinklerKey, AIShots: c.AIShots, AIShotEvery: c.AIShotEvery,
 		Hotbar: c.Hotbar, Server: c.Server, Fallback: c.Fallback, PrivateOnly: c.PrivateOnly, Loot: c.Loot,
-		Kill: c.Kill, KillLoot: c.KillLoot, RespawnCut: c.RespawnCut,
+		Kill: c.Kill, KillLoot: c.KillLoot, RespawnCut: c.RespawnCut, RDPAccount: c.RDPAccount,
+		ConvertWait: c.ConvertWait, Balloon: c.Balloon, BalloonEvery: c.BalloonEvery,
 	}
 }
 
@@ -187,7 +207,8 @@ func (c *Config) SetOptions(o Options) {
 	c.HiveSlot, c.MoveSpeed, c.MoveMethod, c.HiveBees, c.Clock = o.HiveSlot, o.MoveSpeed, o.MoveMethod, o.HiveBees, o.Clock
 	c.Sprinkler, c.SprinklerKey, c.AIShots, c.AIShotEvery = o.Sprinkler, o.SprinklerKey, o.AIShots, o.AIShotEvery
 	c.Hotbar, c.Server, c.Fallback, c.PrivateOnly, c.Loot = fullHotbar(o.Hotbar), o.Server, o.Fallback, o.PrivateOnly, o.Loot
-	c.Kill, c.KillLoot, c.RespawnCut = o.Kill, o.KillLoot, o.RespawnCut
+	c.Kill, c.KillLoot, c.RespawnCut, c.RDPAccount = o.Kill, o.KillLoot, o.RespawnCut, o.RDPAccount
+	c.ConvertWait, c.Balloon, c.BalloonEvery = o.ConvertWait, o.Balloon, o.BalloonEvery
 }
 
 func fullHotbar(slots []Slot) []Slot {
@@ -209,8 +230,10 @@ func fullHotbar(slots []Slot) []Slot {
 	return out
 }
 
+var Balloons = []string{"never", "every", "always"}
+
 func Load(path string) (Config, error) {
-	var c Config
+	c := Config{ConvertWait: 20, Balloon: "always", BalloonEvery: 30}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		data = []byte(defaults)
@@ -264,6 +287,12 @@ func (c Config) Validate() error {
 		return errors.New("hive_bees must be 1-50")
 	case c.AIShotEvery < 1 || c.AIShotEvery > 60:
 		return errors.New("ai_shot_every must be 1-60 seconds")
+	case c.ConvertWait < 0 || c.ConvertWait > 120:
+		return errors.New("convert_wait must be 0-120 seconds")
+	case !slices.Contains(Balloons, c.Balloon):
+		return fmt.Errorf("balloon must be one of %v", Balloons)
+	case c.BalloonEvery < 1 || c.BalloonEvery > 600:
+		return errors.New("balloon_every must be 1-600 minutes")
 	}
 	for _, h := range c.Hotbar {
 		if !slices.Contains(Uses, h.Use) {
@@ -346,6 +375,9 @@ func SaveOptions(path string, o Options) error {
 		{"move_method", o.MoveMethod, "How to get around: cannon, or walk if the cannon isn't unlocked."},
 		{"hive_bees", o.HiveBees, "How many bees you have. Routes skip the 25 and 35 bee gates and the yellow cannon when you have too few."},
 		{"wealth_clock", o.Clock, "Collect the Wealth Clock between trips, once an hour."},
+		{"convert_wait", o.ConvertWait, "Seconds to stay at the hive after the bag is empty, so the last honey goes in."},
+		{"balloon", o.Balloon, "When to wait for the hive balloon to convert too: never, every (balloon_every minutes) or always (after every trip)."},
+		{"balloon_every", o.BalloonEvery, ""},
 		{"sprinkler", o.Sprinkler, "Your sprinkler (none, basic, silver, golden, diamond or supreme) and the hotbar slot it's in, 1-7."},
 		{"sprinkler_slot", o.SprinklerKey, ""},
 		{"ai_shots", o.AIShots, "Save a screenshot every ai_shot_every seconds while running, to ai_shots/, for training Latte's AI."},
@@ -358,6 +390,7 @@ func SaveOptions(path string, o Options) error {
 		{"kill", c.Kill, "Bug runs between trips: spider, ladybugs, rhino_beetles, mantis, scorpions, werewolf."},
 		{"kill_loot", c.KillLoot, "Walk over the field after a kill to pick up its loot."},
 		{"respawn_reduction", c.RespawnCut, "Your Monster Respawn Time reduction in %, from stickers and amulets."},
+		{"rdp_account", c.RDPAccount, "The Windows account Latte opens in Remote Desktop to run the macro. Its password is in Windows Credential Manager, not here."},
 	})
 }
 

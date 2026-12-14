@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"latte/frontend"
 	"latte/internal/config"
 	"latte/internal/engine"
+	"latte/internal/link"
 	"latte/internal/win"
 )
 
@@ -38,6 +38,9 @@ type app struct {
 	eng     *engine.Engine
 	cancel  context.CancelFunc
 	running bool
+
+	rdp    rdpState
+	remote remoteState
 }
 
 func Run(opts Options) error {
@@ -68,15 +71,11 @@ func Run(opts Options) error {
 	w.Bind("goSettings", a.settings)
 	w.Bind("goSaveFields", a.saveFields)
 	w.Bind("goSaveOptions", a.saveOptions)
-	w.Bind("goOpenShots", func() error {
-		if err := os.MkdirAll(engine.ShotsDir, 0o755); err != nil {
-			return err
-		}
-		return exec.Command("explorer", engine.ShotsDir).Start()
-	})
-	w.Bind("goStart", a.start)
-	w.Bind("goPause", a.togglePause)
-	w.Bind("goStop", a.stop)
+	w.Bind("goStart", a.startAny)
+	w.Bind("goPause", a.pauseAny)
+	w.Bind("goStop", a.stopAny)
+	a.bindRDP()
+	a.bindRemote()
 	go a.hotkeys()
 	if url := os.Getenv("LATTE_DEV"); url != "" {
 		w.Navigate(url)
@@ -85,6 +84,9 @@ func Run(opts Options) error {
 	}
 	w.Run()
 	a.stop()
+	if a.remote.hub != nil {
+		a.remote.hub.Close()
+	}
 	return nil
 }
 
@@ -223,7 +225,7 @@ func (a *app) send(detail any) {
 }
 
 func (a *app) hotkeys() {
-	keys := map[int]func(){0x70: a.primary, 0x71: a.stop}
+	keys := map[int]func(){0x70: a.primary, 0x71: func() { a.stopAny() }}
 	down := map[int]bool{}
 	for {
 		for vk, action := range keys {
@@ -241,11 +243,47 @@ func (a *app) primary() {
 	a.mu.Lock()
 	running := a.running
 	a.mu.Unlock()
-	if running {
+	switch {
+	case running:
 		a.togglePause()
-	} else {
+	case a.useRemote():
+		if a.remoteStatus().State == "Stopped" {
+			a.report(a.remoteStart())
+		} else {
+			a.report(a.remoteSend(link.Msg{Type: "pause"}))
+		}
+	default:
 		a.start()
 	}
+}
+
+func (a *app) report(err error) {
+	if err != nil {
+		a.logger.Print(err)
+	}
+}
+
+func (a *app) startAny() error {
+	if a.useRemote() {
+		return a.remoteStart()
+	}
+	return a.start()
+}
+
+func (a *app) pauseAny() error {
+	if a.useRemote() {
+		return a.remoteSend(link.Msg{Type: "pause"})
+	}
+	a.togglePause()
+	return nil
+}
+
+func (a *app) stopAny() error {
+	if a.useRemote() {
+		return a.remoteSend(link.Msg{Type: "stop"})
+	}
+	a.stop()
+	return nil
 }
 
 type lineWriter func(string)

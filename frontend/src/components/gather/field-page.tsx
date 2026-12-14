@@ -20,7 +20,7 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import type { Field, Start } from "../../lib/latte";
-import { fieldInfo, missingRoute, needsShiftLock, patternPresets } from "../../lib/fields";
+import { fieldInfo, missingRoute, patternPresets } from "../../lib/fields";
 import Button, { surface } from "../core/button";
 import Help from "../core/help";
 import Select from "../core/select";
@@ -31,6 +31,9 @@ import FieldPicker from "./field-picker";
 import AIGather from "./ai-gather";
 import TokenPriority from "./token-priority";
 import Switch from "../core/switch";
+import Dialog from "../core/dialog";
+import warning from "../../assets/icons/warning.webp";
+import { useSettings } from "../../lib/latte/settings";
 
 type Props = {
   value: Field;
@@ -47,7 +50,11 @@ const title = (id: string) => id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.to
 
 export default function FieldPage({ value, patterns, paths, onChange, onRemove, onBack }: Props) {
   const [picking, setPicking] = useState(false);
+  const lock = value.aiGather ? undefined : patternPresets[value.pattern];
+  const shown = { ...value, ...lock };
   const [tokens, setTokens] = useState(false);
+  const [noSupreme, setNoSupreme] = useState(false);
+  const supreme = useSettings().data?.options.sprinkler === "supreme";
   const set = (patch: Partial<Field>) => onChange({ ...value, ...patch });
   const info = fieldInfo(value.field);
   const missing = missingRoute(value.field, paths);
@@ -80,9 +87,8 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
             onChange={(pattern) =>
               set({
                 pattern,
-                ...(needsShiftLock.has(value.pattern) && !needsShiftLock.has(pattern) ? { shiftLock: false } : {}),
+                ...(patternPresets[value.pattern]?.shiftLock && !patternPresets[pattern]?.shiftLock ? { shiftLock: false } : {}),
                 ...patternPresets[pattern],
-                ...(needsShiftLock.has(pattern) ? { shiftLock: true } : {}),
               })
             }
           />
@@ -122,10 +128,12 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
           </div>
           <div className="grid grid-cols-[1fr_6.5rem] items-center gap-2">
             <Label text="Camera" help="Turn the camera this many steps before gathering, which turns the whole pattern. It turns back before going home." />
+            <Locked on={!!lock}>
             <Stepper
-              value={value.rotate}
+              value={shown.rotate}
               min={-4}
               max={4}
+              disabled={!!lock}
               onChange={(rotate) => set({ rotate })}
               format={(v) =>
                 v === 0 ? (
@@ -137,6 +145,7 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
                 )
               }
             />
+            </Locked>
           </div>
         </div>
 
@@ -146,20 +155,28 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
           <Label text="Width" help="How many passes it makes. Zigzag and snake: how many sweeps. Squares and diamond: how many rings. Spiral: how many turns. Star: twice the laps." />
           <Stepper value={value.width} min={1} max={10} onChange={(width) => set({ width })} />
           <Label text="Distance" help="How far towards the start position to walk before gathering, 1-10, scaled to the field's size like Natro's distance. Walked back before going home." />
-          <Stepper
-            value={value.distance}
-            min={0}
-            max={10}
-            disabled={value.start === "center"}
-            onChange={(distance) => set({ distance })}
-          />
+          <Locked on={!!lock}>
+            <Stepper
+              value={shown.distance}
+              min={0}
+              max={10}
+              disabled={!!lock || shown.start === "center"}
+              onChange={(distance) => set({ distance })}
+            />
+          </Locked>
           <Label text="Shift Lock" help="Turn on shift lock while gathering. Turn on Shift Lock Switch in Roblox's settings first, and leave it off before starting. Kettle needs it." />
           <div className="flex justify-end">
-            <Tooltip text="This pattern requires Shift Lock" enabled={needsShiftLock.has(value.pattern)}>
+            <Tooltip text="This pattern requires Shift Lock" enabled={!!lock}>
+              <Switch on={!!shown.shiftLock} locked={!!lock} onChange={(shiftLock) => set({ shiftLock })} />
+            </Tooltip>
+          </div>
+          <Label text="Drift Check" help="After each pattern loop, finds your Supreme Saturator on screen and walks back to it if you've drifted, like Natro's Field Drift Compensation. Only works with the Supreme Saturator." />
+          <div className="flex justify-end">
+            <Tooltip text="This pattern requires Drift Check" enabled={!!lock}>
               <Switch
-                on={needsShiftLock.has(value.pattern) || !!value.shiftLock}
-                locked={needsShiftLock.has(value.pattern)}
-                onChange={(shiftLock) => set({ shiftLock })}
+                on={!!shown.driftCheck && supreme}
+                locked={!!lock}
+                onChange={(driftCheck) => (driftCheck && !supreme ? setNoSupreme(true) : set({ driftCheck }))}
               />
             </Tooltip>
           </div>
@@ -167,13 +184,21 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
 
         <div className="flex flex-col gap-1.5">
           <Label text="Start" help="Where in the field to gather, from where the route into the field ends. Up is forward." />
-          <StartPad value={value.start} onChange={(start) => set({ start, distance: start !== "center" && !value.distance ? 5 : value.distance })} />
+          <Locked on={!!lock} block>
+            <div className={lock ? "pointer-events-none opacity-50" : ""}>
+              <StartPad value={shown.start} onChange={(start) => set({ start, distance: start !== "center" && !value.distance ? 5 : value.distance })} />
+            </div>
+          </Locked>
         </div>
       </div>
 
       </div>
 
       <AIGather value={value} set={set} onTokens={() => setTokens(true)} />
+
+      <Dialog open={noSupreme} icon={warning} title="Needs the Supreme Saturator" yes="Ok" onYes={() => setNoSupreme(false)} onNo={() => setNoSupreme(false)}>
+        Drift Check finds your Supreme Saturator on screen to walk back to it, so it only works with that sprinkler. Pick Supreme Saturator under Options, Game, Sprinkler first.
+      </Dialog>
 
       <AnimatePresence>
         {picking && (
@@ -189,6 +214,14 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
         )}
       </AnimatePresence>
     </motion.div>
+  );
+}
+
+function Locked({ on, block = false, children }: { on: boolean; block?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip text="This pattern requires this setting" enabled={on} className={block ? "flex" : "grid w-full"}>
+      {children}
+    </Tooltip>
   );
 }
 

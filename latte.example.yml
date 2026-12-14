@@ -25,6 +25,9 @@ fields:
     invert_lr: false
     rotate: 0
 wealth_clock: true
+convert_wait: 20
+balloon: always
+balloon_every: 30
 sprinkler: none
 sprinkler_slot: 1
 

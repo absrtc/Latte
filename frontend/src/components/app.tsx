@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { FaPause, FaPlay, FaStop } from "react-icons/fa";
-import { LuGift, LuScrollText, LuSettings, LuSprout, LuSwords } from "react-icons/lu";
-import { useMacro } from "../lib/latte/store";
+import { LuGift, LuMonitor, LuScrollText, LuSettings, LuSprout, LuSwords } from "react-icons/lu";
+import { useMacro, useView } from "../lib/latte/store";
 import { useControls } from "../lib/latte/controls";
 import Button, { surface } from "./core/button";
 import FieldList from "./gather/field-list";
@@ -25,8 +25,7 @@ const tabs: { name: string; icon: ReactNode }[] = [
 ];
 
 export default function App() {
-  const state = useMacro((s) => s.state);
-  const progress = useMacro((s) => s.progress);
+  const { state, progress, remote } = useView();
   const controls = useControls();
   const [tab, setTab] = useState("Gather");
 
@@ -85,7 +84,22 @@ export default function App() {
 
       <div className="flex flex-col gap-1.5 border-t border-white/10 p-2">
         <div className={`${surface} flex flex-row items-center justify-between border-white/10 bg-white/[0.07] px-3 py-1`}>
-          <span>Macro Status</span>
+          <span className="flex flex-row items-center gap-2">
+            Macro Status
+            <AnimatePresence initial={false}>
+              {remote && (
+                <motion.span
+                  className="flex flex-row items-center gap-1 rounded-full bg-sky-400/15 px-2 py-0.5 text-xs text-sky-300"
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  transition={{ duration: 0.15 }}
+                >
+                  <LuMonitor /> Remote Desktop
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </span>
           <span className="flex flex-row items-center gap-1.5">
             <AnimatePresence initial={false}>
               {status === "Gathering Complete" && (

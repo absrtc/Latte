@@ -15,6 +15,7 @@ export type Field = {
   invertLR: boolean;
   rotate: number;
   shiftLock: boolean;
+  driftCheck?: boolean;
   aiGather?: boolean;
   aiPreciseMarks?: boolean;
   aiKeepPrecision?: boolean;
@@ -25,12 +26,17 @@ export type Field = {
 
 export type Sprinkler = "none" | "basic" | "silver" | "golden" | "diamond" | "supreme";
 
+export type Balloon = "never" | "every" | "always";
+
 export type Options = {
   hiveSlot: number;
   moveSpeed: number;
   moveMethod: "cannon" | "walk";
   hiveBees: number;
   wealthClock: boolean;
+  convertWait: number;
+  balloon: Balloon;
+  balloonEvery: number;
   sprinkler: Sprinkler;
   sprinklerSlot: number;
   aiShots: boolean;
@@ -43,6 +49,7 @@ export type Options = {
   kill: Record<string, boolean>;
   killLoot: boolean;
   respawnCut: number;
+  rdpAccount: string;
 };
 
 export type HotbarUse = "off" | "always" | "gathering" | "start" | "hive";
@@ -61,12 +68,45 @@ export type Progress = {
   index: number;
   spent: number;
   gathering: boolean;
+  bag?: number;
 };
 
 export type LatteEvent =
   | { kind: "state"; state: State }
   | { kind: "log"; line: string }
-  | { kind: "progress"; progress: Progress };
+  | { kind: "progress"; progress: Progress }
+  | RdpEvent;
+
+export type RdpStatus = {
+  remote: boolean;
+  home: boolean;
+  wrapper: "termwrap" | "rdpwrap" | "none" | "other";
+  enabled: boolean;
+  rebootNeeded: boolean;
+  account: string;
+  accountExists: boolean;
+  saved: boolean;
+  hook: boolean;
+  session: "none" | "active" | "disconnected";
+  me: string;
+  window: boolean;
+  busy: boolean;
+};
+
+export type RdpStep = { step: string; state: "running" | "done" | "skipped" | "failed" | "reboot"; detail: string };
+
+export type RdpRequest = { mode: "new" | "existing"; account: string; password: string };
+
+export type RdpEvent =
+  | { kind: "rdp"; event: "step"; step: RdpStep }
+  | { kind: "remote"; status: RemoteStatus }
+  | { kind: "remote"; progress: Progress }
+  | { kind: "rdp"; event: "connected" | "closed" | "ended" | "removed" }
+  | { kind: "rdp"; event: "failed"; reason: "closed" | "timeout" }
+  | { kind: "rdp"; event: "setupDone"; reboot: boolean }
+  | { kind: "rdp"; event: "setupFailed" | "endFailed" | "removeFailed"; error: string; declined: boolean; step?: string };
+
+export type RemoteStatus = { available: boolean; connected: boolean; user: string; session: number; state: State };
 
 type Bound<A extends unknown[] = [], R = void> = (...args: A) => Promise<R>;
 
@@ -78,11 +118,20 @@ declare global {
     goSettings?: Bound<[], Settings>;
     goSaveFields?: Bound<[Field[]]>;
     goSaveOptions?: Bound<[Options]>;
-    goOpenShots?: Bound;
     goDrag?: Bound;
     goMinimize?: Bound;
     goClose?: Bound;
     goTopmost?: Bound<[boolean]>;
+    goRdpStatus?: Bound<[], RdpStatus>;
+    goRdpConnect?: Bound<[string, string]>;
+    goRdpEnd?: Bound;
+    goRdpSetup?: Bound<[RdpRequest]>;
+    goRdpRemove?: Bound;
+    goRestart?: Bound;
+    goRemoteStatus?: Bound<[], RemoteStatus>;
+    goRemoteStart?: Bound;
+    goRemotePause?: Bound;
+    goRemoteStop?: Bound;
   }
 }
 
@@ -93,7 +142,7 @@ export const togglePause = () => call(window.goPause);
 export const stop = () => call(window.goStop);
 
 let browserSettings: Settings = {
-  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", hiveBees: 50, wealthClock: true, sprinkler: "none", sprinklerSlot: 1, aiShots: false, aiShotEvery: 5, hotbar: [1, 2, 3, 4, 5, 6, 7].map((slot) => ({ slot, name: "", use: "off" as HotbarUse, every: 10 })), privateServer: "", fallbackServer: "", privateOnly: false, loot: {}, kill: {}, killLoot: true, respawnCut: 0 },
+  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", hiveBees: 50, wealthClock: true, convertWait: 20, balloon: "always", balloonEvery: 30, sprinkler: "none", sprinklerSlot: 1, aiShots: false, aiShotEvery: 5, hotbar: [1, 2, 3, 4, 5, 6, 7].map((slot) => ({ slot, name: "", use: "off" as HotbarUse, every: 10 })), privateServer: "", fallbackServer: "", privateOnly: false, loot: {}, kill: {}, killLoot: true, respawnCut: 0, rdpAccount: "" },
   fields: [
     {
       field: "sunflower",
@@ -128,10 +177,28 @@ export const saveOptions = async (options: Options) => {
 };
 
 export const dragWindow = () => call(window.goDrag);
-export const openShots = () => call(window.goOpenShots);
 export const minimizeWindow = () => call(window.goMinimize);
 export const closeWindow = () => (window.goClose ? window.goClose() : Promise.resolve(window.close()));
 export const setTopmost = (on: boolean) => (window.goTopmost ? window.goTopmost(on) : Promise.resolve());
+
+const browserRdp: RdpStatus = {
+  remote: false, home: false, wrapper: "none", enabled: false, rebootNeeded: false, account: "", accountExists: false,
+  saved: false, hook: false, session: "none", me: "you", window: false, busy: false,
+};
+
+export const rdpStatus = () => (window.goRdpStatus ? window.goRdpStatus() : Promise.resolve(browserRdp));
+export const rdpConnect = (account: string, password: string) =>
+  window.goRdpConnect ? window.goRdpConnect(account, password) : Promise.resolve();
+export const rdpEnd = () => call(window.goRdpEnd);
+export const rdpSetup = (req: RdpRequest) => (window.goRdpSetup ? window.goRdpSetup(req) : Promise.resolve());
+export const rdpRemove = () => call(window.goRdpRemove);
+export const restartPC = () => call(window.goRestart);
+
+export const remoteStatus = (): Promise<RemoteStatus> =>
+  window.goRemoteStatus ? window.goRemoteStatus() : Promise.resolve({ available: false, connected: false, user: "", session: 0, state: "Stopped" });
+export const remoteStart = () => call(window.goRemoteStart);
+export const remotePause = () => call(window.goRemotePause);
+export const remoteStop = () => call(window.goRemoteStop);
 
 export function onLatte(handler: (e: LatteEvent) => void): () => void {
   const listener = (e: Event) => handler((e as CustomEvent<LatteEvent>).detail);

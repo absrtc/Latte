@@ -25,18 +25,17 @@ func (e *Engine) Gather() error {
 	if _, err := e.nextField(); err != nil {
 		return err
 	}
-	var lastClock time.Time
 	fails := 0
 	for trip := 1; ; trip++ {
-		if e.cfg.Clock && time.Since(lastClock) > time.Hour {
+		if e.cfg.Clock && e.due("clock") {
 			e.report("Collecting Wealth Clock", false)
 			if err := e.WealthClock(); err != nil {
 				if e.ctx.Err() != nil {
 					return ErrStopped
 				}
 				e.Log.Printf("wealth clock run failed: %v", err)
+				e.later("clock", 15*time.Minute)
 			}
-			lastClock = time.Now()
 		}
 		if err := e.collectLoot(); err != nil {
 			return err
@@ -79,6 +78,7 @@ func (e *Engine) Gather() error {
 }
 
 func (e *Engine) trip(f config.Field) error {
+	f = f.Locked()
 	name := fieldName(f.Field)
 	e.report("Resetting", false)
 	if err := e.Reset(); err != nil {
@@ -94,7 +94,7 @@ func (e *Engine) trip(f config.Field) error {
 	if err := e.toSpot(f, false); err != nil {
 		return err
 	}
-	if err := e.placeSprinklers(); err != nil {
+	if err := e.placeSprinklers(f); err != nil {
 		return err
 	}
 	if err := e.turnCamera(f, false); err != nil {
@@ -160,9 +160,6 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 		return ErrFocus
 	}
 	pattern := "patterns/" + f.Pattern + ".lua"
-	if config.NeedsShiftLock[f.Pattern] {
-		f.Shift = true
-	}
 	if f.AI && !e.rot.warned["ai_gather"] {
 		e.rot.warned["ai_gather"] = true
 		e.Log.Printf("AI Gather isn't ready yet, gathering %s with %s", fieldName(f.Field), f.Pattern)
@@ -215,7 +212,13 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 		if e.state() != inGame {
 			return errDisconnected
 		}
+		if f.Drift && e.cfg.Sprinkler == "supreme" && f.Pattern != "stationary" {
+			if err := e.driftCompensate(); err != nil {
+				return err
+			}
+		}
 		bag := e.Bag()
+		e.reportBag(bag)
 		switch {
 		case bag < 0:
 			if _, err := e.Capture(); errors.Is(err, win.ErrNoScreen) {
@@ -254,12 +257,13 @@ var fieldSize = map[string][2]float64{
 	"coconut": {1500, 2250},
 }
 
-func spotWalks(f config.Field) [][2]any {
+func spotWalks(f config.Field, moveSpeed float64) [][2]any {
 	size, ok := fieldSize[f.Field]
 	if !ok {
 		size = [2]float64{2000, 2000}
 	}
-	tiles := func(ms float64) float64 { return ms * f.Distance / 10 * 18 / 1000 / 4 }
+	factor := math.Round(18/moveSpeed*100) / 100
+	tiles := func(ms float64) float64 { return ms * f.Distance / 10 * factor / 1000 * moveSpeed / 4 }
 	var walks [][2]any
 	for _, k := range config.Starts[f.Start] {
 		if k == "fwd" || k == "back" {
@@ -286,7 +290,7 @@ func (e *Engine) turnCamera(f config.Field, back bool) error {
 }
 
 func (e *Engine) toSpot(f config.Field, back bool) error {
-	walks := spotWalks(f)
+	walks := spotWalks(f, e.cfg.MoveSpeed)
 	if !back {
 		for _, w := range walks {
 			if err := e.Walk(w[0].(float64), w[1].(string)); err != nil {
@@ -296,7 +300,7 @@ func (e *Engine) toSpot(f config.Field, back bool) error {
 		return nil
 	}
 	for i := len(walks) - 1; i >= 0; i-- {
-		if err := e.Walk(walks[i][0].(float64), opposite[walks[i][1].(string)]); err != nil {
+		if err := e.Walk(max(0, walks[i][0].(float64)-e.retreat), opposite[walks[i][1].(string)]); err != nil {
 			return err
 		}
 	}
@@ -310,7 +314,8 @@ var sprinklerSpots = map[int][][2]float64{
 	4: {{-3, 3}, {3, 3}, {3, -3}, {-3, -3}},
 }
 
-func (e *Engine) placeSprinklers() error {
+func (e *Engine) placeSprinklers(f config.Field) error {
+	e.retreat = 0
 	n := config.Sprinklers[e.cfg.Sprinkler]
 	if n == 0 {
 		return nil
@@ -326,10 +331,7 @@ func (e *Engine) placeSprinklers() error {
 			return err
 		}
 		x, y = p[0], p[1]
-		if err := e.Tap(key); err != nil {
-			return err
-		}
-		if err := e.Sleep(600); err != nil {
+		if err := e.placeSprinkler(f, key); err != nil {
 			return err
 		}
 	}
@@ -355,7 +357,7 @@ func (e *Engine) walkBy(dx, dy float64) error {
 	return nil
 }
 
-const convertSettle = 20000
+const maxBalloon = 10 * time.Minute
 
 func (e *Engine) convert() error {
 	if empty, err := e.bagEmpty(); err != nil || empty {
@@ -380,17 +382,14 @@ func (e *Engine) convert() error {
 		if done, err := e.See("hive_collect"); err != nil {
 			return err
 		} else if done {
-			return e.converted(start)
-		}
-		making, err := e.See("hive_stop")
-		if err != nil {
-			return err
+			return e.converted(start, false)
 		}
 		stalled, err := e.See("hive_make")
 		if err != nil {
 			return err
 		}
 		bag := e.Bag()
+		e.reportBag(bag)
 		if !stalled {
 			idle = 0
 		}
@@ -404,9 +403,9 @@ func (e *Engine) convert() error {
 				idle = 0
 			}
 			empty = 0
-		case !making && bag >= 0 && bag < 0.01:
+		case bag >= 0 && bag < 0.01:
 			if empty++; empty >= 3 {
-				return e.converted(start)
+				return e.converted(start, true)
 			}
 		default:
 			empty = 0
@@ -415,10 +414,52 @@ func (e *Engine) convert() error {
 	return fmt.Errorf("bag still not empty after converting for %s (reads %.0f%%)", maxConvert, e.Bag()*100)
 }
 
-func (e *Engine) converted(start time.Time) error {
-	e.Log.Printf("converted in %s, letting the last honey in", time.Since(start).Round(time.Second))
+func (e *Engine) converted(start time.Time, balloon bool) error {
+	e.Log.Printf("converted the bag in %s", time.Since(start).Round(time.Second))
+	if balloon && e.balloonDue() {
+		return e.convertBalloon()
+	}
 	e.report("Finishing converting", false)
-	return e.Sleep(convertSettle)
+	return e.Sleep(e.cfg.ConvertWait * 1000)
+}
+
+func (e *Engine) balloonDue() bool {
+	switch e.cfg.Balloon {
+	case "always":
+		return true
+	case "every":
+		return e.due("balloon")
+	}
+	return false
+}
+
+func (e *Engine) convertBalloon() error {
+	e.report("Converting balloon", false)
+	start, idle := time.Now(), 0
+	for time.Since(start) < maxBalloon {
+		if err := e.Sleep(1000); err != nil {
+			return err
+		}
+		if err := e.useHotbar("hive"); err != nil {
+			return err
+		}
+		making, err := e.See("hive_stop")
+		if err != nil {
+			return err
+		}
+		if making {
+			idle = 0
+			continue
+		}
+		if idle++; idle >= 3 {
+			e.Log.Printf("balloon converted in %s", time.Since(start).Round(time.Second))
+			e.later("balloon", time.Duration(e.cfg.BalloonEvery*float64(time.Minute)))
+			return nil
+		}
+	}
+	e.Log.Printf("balloon still converting after %s, heading out", maxBalloon)
+	e.later("balloon", time.Duration(e.cfg.BalloonEvery*float64(time.Minute)))
+	return nil
 }
 
 func (e *Engine) bagEmpty() (bool, error) {

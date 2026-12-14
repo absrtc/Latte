@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 )
 
 var routines = map[string]func(*Engine) error{
@@ -39,7 +40,7 @@ func (e *Engine) toCannon() error {
 }
 
 func (e *Engine) WealthClock() error {
-	for attempt := 1; attempt <= 2; attempt++ {
+	for attempt := 1; attempt <= 3; attempt++ {
 		if err := e.Reset(); err != nil {
 			return err
 		}
@@ -47,11 +48,16 @@ func (e *Engine) WealthClock() error {
 		if err := e.toClock(); err != nil {
 			return err
 		}
-		ok, err := e.WaitFor("clock", true, 2000)
+		seen, err := e.waitAny(2000, "clock", "clock_cooldown")
 		if err != nil {
 			return err
 		}
-		if ok {
+		if seen == "clock_cooldown" {
+			e.Log.Print("wealth clock is on cooldown, checking again in 10 minutes")
+			e.later("clock", 10*time.Minute)
+			return nil
+		}
+		if seen == "clock" {
 			return e.useClock()
 		}
 		e.Log.Printf("wealth clock prompt not found (attempt %d)", attempt)
@@ -65,7 +71,8 @@ func (e *Engine) useClock() error {
 		return err
 	}
 	if !ready {
-		e.Log.Print("wealth clock is on cooldown")
+		e.Log.Print("wealth clock is on cooldown, checking again in 10 minutes")
+		e.later("clock", 10*time.Minute)
 		return nil
 	}
 	if err := e.Tap("e"); err != nil {
@@ -75,6 +82,7 @@ func (e *Engine) useClock() error {
 		return errors.Join(err, errors.New("pressed E but the wealth clock didn't react"))
 	}
 	e.Log.Print("collected wealth clock")
+	e.later("clock", time.Hour)
 	return nil
 }
 

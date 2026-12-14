@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import Tooltip from "./core/tooltip";
+import logo from "../assets/icons/latte.webp";
 import { closeWindow, dragWindow, minimizeWindow, setTopmost } from "../lib/latte";
 
 type Props = { children: ReactNode };
@@ -15,6 +16,7 @@ export default function TitleBar({ children }: Props) {
         if (e.button === 0 && !(e.target as HTMLElement).closest("button")) dragWindow();
       }}
     >
+      <img src={logo} alt="" draggable={false} className="pointer-events-none mr-1 size-8 shrink-0" />
       {children}
       <div className="ml-auto flex flex-row items-center gap-2 pr-1">
         <Light

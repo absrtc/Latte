@@ -30,14 +30,17 @@ type Engine struct {
 	pause         pauser
 	pausedFor     time.Duration
 	preferredSlot int
-	warnedStacks  bool
 	lastBuffs     Buffs
+	held          buffMemo
 	rot           rotation
 	pos           [2]float64
 	status        string
+	gathering     bool
+	bag           float64
+	retreat       float64
 	yaw           int
 	hotbarUsed    map[int]time.Time
-	lootAt        map[string]time.Time
+	timers        map[string]time.Time
 	bugAt         map[string]time.Time
 	invertFB      bool
 	invertLR      bool
@@ -59,7 +62,7 @@ func New(ctx context.Context, cfg config.Config, fsys fs.FS, logger *log.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("loading buff templates: %w", err)
 	}
-	e := &Engine{cfg: cfg, fsys: fsys, tpl: tpl, buffs: buffs, ctx: ctx, Log: logger, preferredSlot: cfg.HiveSlot}
+	e := &Engine{cfg: cfg, fsys: fsys, tpl: tpl, buffs: buffs, ctx: ctx, Log: logger, preferredSlot: cfg.HiveSlot, bag: -1}
 	e.pause.init()
 	e.rot.warned = map[string]bool{}
 	return e, nil
@@ -216,6 +219,27 @@ func (e *Engine) See(name string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func (e *Engine) waitAny(timeoutMs float64, names ...string) (string, error) {
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	for {
+		for _, n := range names {
+			seen, err := e.See(n)
+			if err != nil {
+				return "", err
+			}
+			if seen {
+				return n, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return "", nil
+		}
+		if err := e.Sleep(100); err != nil {
+			return "", err
+		}
+	}
 }
 
 func (e *Engine) WaitFor(name string, want bool, timeoutMs float64) (bool, error) {

@@ -71,12 +71,10 @@ func (e *Engine) register(L *lua.LState) {
 		"to_slot":      wrap(func(L *lua.LState) error { return e.ToSlot(L.CheckInt(1)) }),
 		"goto_cannon":  wrap(func(L *lua.LState) error { return e.GotoCannon() }),
 		"tap": wrap(func(L *lua.LState) error {
-			for range L.OptInt(2, 1) {
-				if err := e.Tap(L.CheckString(1)); err != nil {
-					return err
-				}
+			if n := L.OptInt(2, 1); n > 1 {
+				return e.QuickTaps(L.CheckString(1), n)
 			}
-			return nil
+			return e.Tap(L.CheckString(1))
 		}),
 		"bag": func(L *lua.LState) int { L.Push(lua.LNumber(e.Bag())); return 1 },
 		"log": func(L *lua.LState) int {
