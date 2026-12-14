@@ -25,6 +25,8 @@ func (e *Engine) Gather() error {
 	if _, err := e.nextField(); err != nil {
 		return err
 	}
+	e.loadState()
+	e.sampleHoney()
 	fails := 0
 	for trip := 1; ; trip++ {
 		if e.cfg.Clock && e.due("clock") {
@@ -57,9 +59,11 @@ func (e *Engine) Gather() error {
 		if err == nil {
 			fails = 0
 			e.Log.Printf("trip %d done in %s", trip, time.Since(start).Round(time.Second))
+			e.changeStats(func(s *Stats) { s.Trips++ })
 			continue
 		}
-		e.Log.Printf("trip %d failed: %v", trip, err)
+		e.changeStats(func(s *Stats) { s.Failed++ })
+		e.problem("Trip %d to %s failed: %v", trip, fieldName(f.Field), err)
 		win.ReleaseAll()
 		e.report("Recovering", false)
 		if ok, rerr := e.recover(); rerr != nil {
@@ -129,7 +133,7 @@ func (e *Engine) walkHome(field string) error {
 		return err
 	}
 	if !ok {
-		e.Log.Print("couldn't find the hive; resetting, which loses this bag's pollen")
+		e.problem("Couldn't find the hive after walking back from %s; resetting, which loses this bag's pollen", fieldName(field))
 		return nil
 	}
 	return e.convert()
@@ -191,7 +195,9 @@ func (e *Engine) gatherUntilFull(f config.Field) error {
 	began, spentBefore := e.now(), e.rot.spent
 	e.report("Gathering: "+fieldName(f.Field), true)
 	defer func() {
-		e.rot.spent = spentBefore + e.now().Sub(began)
+		took := e.now().Sub(began)
+		e.changeStats(func(s *Stats) { s.Fields[fieldName(f.Field)] += took.Seconds() })
+		e.rot.spent = spentBefore + took
 		if f.Minutes > 0 && e.rot.spent >= fieldTime(f) {
 			e.report("Gathering Complete", false)
 		} else {
@@ -420,7 +426,11 @@ func (e *Engine) converted(start time.Time, balloon bool) error {
 		return e.convertBalloon()
 	}
 	e.report("Finishing converting", false)
-	return e.Sleep(e.cfg.ConvertWait * 1000)
+	if err := e.Sleep(e.cfg.ConvertWait * 1000); err != nil {
+		return err
+	}
+	e.sampleHoney()
+	return nil
 }
 
 func (e *Engine) balloonDue() bool {
@@ -435,7 +445,13 @@ func (e *Engine) balloonDue() bool {
 
 func (e *Engine) convertBalloon() error {
 	e.report("Converting balloon", false)
-	start, idle := time.Now(), 0
+	start, away := time.Now(), 0
+	finish := func(how string) error {
+		e.Log.Printf("balloon %s after %s", how, time.Since(start).Round(time.Second))
+		e.later("balloon", time.Duration(e.cfg.BalloonEvery*float64(time.Minute)))
+		e.sampleHoney()
+		return nil
+	}
 	for time.Since(start) < maxBalloon {
 		if err := e.Sleep(1000); err != nil {
 			return err
@@ -443,23 +459,35 @@ func (e *Engine) convertBalloon() error {
 		if err := e.useHotbar("hive"); err != nil {
 			return err
 		}
-		making, err := e.See("hive_stop")
+		if e.blessed() {
+			return finish("converted (Balloon Blessing)")
+		}
+		if empty, err := e.See("hive_collect"); err != nil {
+			return err
+		} else if empty {
+			return finish("empty")
+		}
+		stalled, err := e.See("hive_make")
 		if err != nil {
 			return err
 		}
-		if making {
-			idle = 0
+		if stalled {
+			if err := e.Tap("e"); err != nil {
+				return err
+			}
+			away = 0
 			continue
 		}
-		if idle++; idle >= 3 {
-			e.Log.Printf("balloon converted in %s", time.Since(start).Round(time.Second))
-			e.later("balloon", time.Duration(e.cfg.BalloonEvery*float64(time.Minute)))
+		if prompt, err := e.See("ekey"); err != nil {
+			return err
+		} else if prompt {
+			away = 0
+		} else if away++; away >= 3 {
+			e.Log.Print("not at the hive any more, leaving the balloon")
 			return nil
 		}
 	}
-	e.Log.Printf("balloon still converting after %s, heading out", maxBalloon)
-	e.later("balloon", time.Duration(e.cfg.BalloonEvery*float64(time.Minute)))
-	return nil
+	return finish("still converting, giving up")
 }
 
 func (e *Engine) bagEmpty() (bool, error) {

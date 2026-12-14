@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,6 +23,12 @@ type Config struct {
 	ConvertWait  float64         `yaml:"convert_wait"`
 	Balloon      string          `yaml:"balloon"`
 	BalloonEvery float64         `yaml:"balloon_every"`
+	Webhook      string          `yaml:"discord_webhook"`
+	Overlay      bool            `yaml:"overlay"`
+	Panels       []string        `yaml:"overlay_panels"`
+	ReportHourly bool            `yaml:"report_hourly"`
+	ReportIssues bool            `yaml:"report_problems"`
+	ReportStarts bool            `yaml:"report_start_stop"`
 	Sprinkler    string          `yaml:"sprinkler"`
 	SprinklerKey int             `yaml:"sprinkler_slot"`
 	AIShots      bool            `yaml:"ai_shots"`
@@ -195,6 +203,12 @@ type Options struct {
 	ConvertWait  float64         `json:"convertWait"`
 	Balloon      string          `json:"balloon"`
 	BalloonEvery float64         `json:"balloonEvery"`
+	Webhook      string          `json:"discordWebhook"`
+	Overlay      bool            `json:"overlay"`
+	Panels       []string        `json:"overlayPanels"`
+	ReportHourly bool            `json:"reportHourly"`
+	ReportIssues bool            `json:"reportProblems"`
+	ReportStarts bool            `json:"reportStartStop"`
 	Sprinkler    string          `json:"sprinkler"`
 	SprinklerKey int             `json:"sprinklerSlot"`
 	AIShots      bool            `json:"aiShots"`
@@ -217,6 +231,8 @@ func (c Config) Options() Options {
 		Hotbar: c.Hotbar, Server: c.Server, Fallback: c.Fallback, PrivateOnly: c.PrivateOnly, Loot: c.Loot,
 		Kill: c.Kill, KillLoot: c.KillLoot, RespawnCut: c.RespawnCut, RDPAccount: c.RDPAccount,
 		ConvertWait: c.ConvertWait, Balloon: c.Balloon, BalloonEvery: c.BalloonEvery,
+		Webhook: c.Webhook, ReportHourly: c.ReportHourly, ReportIssues: c.ReportIssues, ReportStarts: c.ReportStarts,
+		Overlay: c.Overlay, Panels: c.Panels,
 	}
 }
 
@@ -226,6 +242,8 @@ func (c *Config) SetOptions(o Options) {
 	c.Hotbar, c.Server, c.Fallback, c.PrivateOnly, c.Loot = fullHotbar(o.Hotbar), o.Server, o.Fallback, o.PrivateOnly, o.Loot
 	c.Kill, c.KillLoot, c.RespawnCut, c.RDPAccount = o.Kill, o.KillLoot, o.RespawnCut, o.RDPAccount
 	c.ConvertWait, c.Balloon, c.BalloonEvery = o.ConvertWait, o.Balloon, o.BalloonEvery
+	c.Webhook, c.ReportHourly, c.ReportIssues, c.ReportStarts = strings.TrimSpace(o.Webhook), o.ReportHourly, o.ReportIssues, o.ReportStarts
+	c.Overlay, c.Panels = o.Overlay, o.Panels
 }
 
 func fullHotbar(slots []Slot) []Slot {
@@ -249,8 +267,10 @@ func fullHotbar(slots []Slot) []Slot {
 
 var Balloons = []string{"never", "every", "always"}
 
+var OverlayPanels = []string{"status", "stats", "collect"}
+
 func Load(path string) (Config, error) {
-	c := Config{ConvertWait: 20, Balloon: "always", BalloonEvery: 30}
+	c := Config{ConvertWait: 20, Balloon: "always", BalloonEvery: 30, ReportHourly: true, ReportIssues: true, ReportStarts: true, Panels: []string{"status"}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		data = []byte(defaults)
@@ -310,6 +330,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("balloon must be one of %v", Balloons)
 	case c.BalloonEvery < 1 || c.BalloonEvery > 600:
 		return errors.New("balloon_every must be 1-600 minutes")
+	case c.Webhook != "" && !IsWebhook(c.Webhook):
+		return errors.New("discord_webhook must be a Discord webhook link, like https://discord.com/api/webhooks/...")
 	}
 	for _, h := range c.Hotbar {
 		if !slices.Contains(Uses, h.Use) {
@@ -326,6 +348,11 @@ func (c Config) Validate() error {
 	}
 	if c.RespawnCut < 0 || c.RespawnCut > 50 {
 		return errors.New("respawn_reduction must be 0-50%")
+	}
+	for _, p := range c.Panels {
+		if !slices.Contains(OverlayPanels, p) {
+			return fmt.Errorf("overlay_panels: unknown panel %q (have %v)", p, OverlayPanels)
+		}
 	}
 	for k := range c.Kill {
 		if !slices.Contains(Bugs, k) {
@@ -395,6 +422,12 @@ func SaveOptions(path string, o Options) error {
 		{"convert_wait", o.ConvertWait, "Seconds to stay at the hive after the bag is empty, so the last honey goes in."},
 		{"balloon", o.Balloon, "When to wait for the hive balloon to convert too: never, every (balloon_every minutes) or always (after every trip)."},
 		{"balloon_every", o.BalloonEvery, ""},
+		{"discord_webhook", c.Webhook, "A Discord webhook to post reports to: start and stop, problems as they happen, and an hourly summary."},
+		{"report_hourly", o.ReportHourly, ""},
+		{"report_problems", o.ReportIssues, ""},
+		{"report_start_stop", o.ReportStarts, ""},
+		{"overlay", o.Overlay, "Show the overlay windows on top of Roblox (or the Remote Desktop window): status, stats and collect. They never take focus away from Roblox."},
+		{"overlay_panels", c.Panels, ""},
 		{"sprinkler", o.Sprinkler, "Your sprinkler (none, basic, silver, golden, diamond or supreme) and the hotbar slot it's in, 1-7."},
 		{"sprinkler_slot", o.SprinklerKey, ""},
 		{"ai_shots", o.AIShots, "Save a screenshot every ai_shot_every seconds while running, to ai_shots/, for training Latte's AI."},
@@ -503,4 +536,16 @@ func JoinLink(server string) (string, error) {
 		return "roblox://navigation/share_links?code=" + m[1] + "&type=Server", nil
 	}
 	return "", fmt.Errorf("%q isn't a private server link: copy it from the server's settings in Roblox", server)
+}
+
+func IsWebhook(link string) bool {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || !strings.HasPrefix(u.Path, "/api/webhooks/") {
+		return false
+	}
+	switch u.Host {
+	case "discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com":
+		return true
+	}
+	return false
 }

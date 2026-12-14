@@ -2,7 +2,8 @@
 
 Latte is an open-source Bee Swarm Simulator macro written in **Go**.
 
-> There are currently no releases as the Macro is currently in a pre-alpha state.
+> Latte is in pre-alpha. Every update is built automatically: download `Latte-windows.zip` from the latest
+> [release](../../releases/latest), unzip it and run `latte.exe`. Latte runs on Windows only.
 
 There are walking patterns to fields in the no-bee zone, other walking patterns are yet to be added.
 > All cannon patterns are/will be supported by this macro.

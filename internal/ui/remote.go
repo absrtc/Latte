@@ -5,7 +5,9 @@ import (
 	"os"
 	"sync"
 
+	"latte/internal/engine"
 	"latte/internal/link"
+	"latte/internal/report"
 	"latte/internal/win"
 )
 
@@ -13,6 +15,7 @@ type remoteState struct {
 	mu    sync.Mutex
 	hub   *link.Hub
 	state string
+	stats json.RawMessage
 }
 
 type remoteStatus struct {
@@ -52,11 +55,23 @@ func (a *app) bindRemote() {
 			a.logger.Print("[Remote] " + m.Line)
 		case "state":
 			a.remote.mu.Lock()
+			was, last := a.remote.state, a.remote.stats
 			a.remote.state = m.State
 			a.remote.mu.Unlock()
+			if m.State == "Stopped" && was != "Stopped" && was != "" && last != nil {
+				var s engine.Stats
+				if json.Unmarshal(last, &s) == nil {
+					go report.AddSession(s, true)
+				}
+			}
 			a.remoteEvent()
 		case "progress":
 			a.send(map[string]any{"kind": "remote", "progress": json.RawMessage(m.Progress)})
+		case "stats":
+			a.remote.mu.Lock()
+			a.remote.stats = m.Stats
+			a.remote.mu.Unlock()
+			a.send(map[string]any{"kind": "remote", "stats": json.RawMessage(m.Stats)})
 		}
 	}
 	a.remote.hub = hub

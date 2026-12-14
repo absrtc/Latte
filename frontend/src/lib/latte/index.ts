@@ -37,6 +37,12 @@ export type Options = {
   convertWait: number;
   balloon: Balloon;
   balloonEvery: number;
+  discordWebhook: string;
+  overlay: boolean;
+  overlayPanels: string[] | null;
+  reportHourly: boolean;
+  reportProblems: boolean;
+  reportStartStop: boolean;
   sprinkler: Sprinkler;
   sprinklerSlot: number;
   aiShots: boolean;
@@ -71,10 +77,36 @@ export type Progress = {
   bag?: number;
 };
 
+export type StatsEvent = { at: string; problem: boolean; text: string };
+
+export type Stats = {
+  started: string;
+  honeyStart: number;
+  honeyFrom: string;
+  honey: number;
+  honeyAt: string;
+  trips: number;
+  failed: number;
+  rejoins: number;
+  fields: Record<string, number>;
+  status: string;
+  events: StatsEvent[] | null;
+  history: { at: string; honey: number }[] | null;
+  due?: Record<string, string> | null;
+  paused?: number;
+};
+
+export type SessionRecord = Stats & { ended: string; remote: boolean };
+
 export type LatteEvent =
   | { kind: "state"; state: State }
   | { kind: "log"; line: string }
   | { kind: "progress"; progress: Progress }
+  | { kind: "stats"; stats: Stats }
+  | { kind: "webhook"; ok: boolean; error: string }
+  | { kind: "overlay"; on: boolean }
+  | { kind: "overlaySettings"; settings: Settings }
+  | { kind: "overlayCollapsed"; panels: Record<string, boolean> }
   | RdpEvent;
 
 export type RdpStatus = {
@@ -101,6 +133,7 @@ export type RdpEvent =
   | { kind: "rdp"; event: "step"; step: RdpStep }
   | { kind: "remote"; status: RemoteStatus }
   | { kind: "remote"; progress: Progress }
+  | { kind: "remote"; stats: Stats }
   | { kind: "rdp"; event: "connected" | "closed" | "ended" | "removed" }
   | { kind: "rdp"; event: "failed"; reason: "closed" | "timeout" }
   | { kind: "rdp"; event: "setupDone"; reboot: boolean }
@@ -132,6 +165,16 @@ declare global {
     goRemoteStart?: Bound;
     goRemotePause?: Bound;
     goRemoteStop?: Bound;
+    goTestWebhook?: Bound<[string]>;
+    goLastStats?: Bound<[], Stats | null>;
+    goSessions?: Bound<[], SessionRecord[] | null>;
+    goOverlayMove?: Bound<[number, number]>;
+    goOverlayDrop?: Bound;
+    goOverlayCollapse?: Bound<[boolean]>;
+    goOpenLatte?: Bound;
+    goOverlayReady?: Bound;
+    __latteOverlay?: "status" | "stats" | "collect";
+    goResetOverlay?: Bound;
   }
 }
 
@@ -142,7 +185,7 @@ export const togglePause = () => call(window.goPause);
 export const stop = () => call(window.goStop);
 
 let browserSettings: Settings = {
-  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", hiveBees: 50, wealthClock: true, convertWait: 20, balloon: "always", balloonEvery: 30, sprinkler: "none", sprinklerSlot: 1, aiShots: false, aiShotEvery: 5, hotbar: [1, 2, 3, 4, 5, 6, 7].map((slot) => ({ slot, name: "", use: "off" as HotbarUse, every: 10 })), privateServer: "", fallbackServer: "", privateOnly: false, loot: {}, kill: {}, killLoot: true, respawnCut: 0, rdpAccount: "" },
+  options: { hiveSlot: 1, moveSpeed: 28, moveMethod: "walk", hiveBees: 50, wealthClock: true, convertWait: 20, balloon: "always", balloonEvery: 30, discordWebhook: "", overlay: false, overlayPanels: ["status"], reportHourly: true, reportProblems: true, reportStartStop: true, sprinkler: "none", sprinklerSlot: 1, aiShots: false, aiShotEvery: 5, hotbar: [1, 2, 3, 4, 5, 6, 7].map((slot) => ({ slot, name: "", use: "off" as HotbarUse, every: 10 })), privateServer: "", fallbackServer: "", privateOnly: false, loot: {}, kill: {}, killLoot: true, respawnCut: 0, rdpAccount: "" },
   fields: [
     {
       field: "sunflower",
@@ -199,6 +242,14 @@ export const remoteStatus = (): Promise<RemoteStatus> =>
 export const remoteStart = () => call(window.goRemoteStart);
 export const remotePause = () => call(window.goRemotePause);
 export const remoteStop = () => call(window.goRemoteStop);
+export const overlayMove = (dx: number, dy: number) => (window.goOverlayMove ? window.goOverlayMove(dx, dy) : Promise.resolve());
+export const sessions = (): Promise<SessionRecord[]> => (window.goSessions ? window.goSessions().then((v) => v ?? []) : Promise.resolve([]));
+export const lastStats = (): Promise<Stats | null> => (window.goLastStats ? window.goLastStats() : Promise.resolve(null));
+export const overlayDrop = () => call(window.goOverlayDrop);
+export const overlayCollapse = (on: boolean) => (window.goOverlayCollapse ? window.goOverlayCollapse(on) : Promise.resolve());
+export const openLatte = () => call(window.goOpenLatte);
+export const testWebhook = (link: string) =>
+  window.goTestWebhook ? window.goTestWebhook(link) : Promise.reject(new Error("Only works in the Latte app"));
 
 export function onLatte(handler: (e: LatteEvent) => void): () => void {
   const listener = (e: Event) => handler((e as CustomEvent<LatteEvent>).detail);

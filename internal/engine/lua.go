@@ -76,7 +76,7 @@ func (e *Engine) register(L *lua.LState) {
 			}
 			return e.Tap(L.CheckString(1))
 		}),
-		"bag": func(L *lua.LState) int { L.Push(lua.LNumber(e.Bag())); return 1 },
+		"bag":     func(L *lua.LState) int { L.Push(lua.LNumber(e.Bag())); return 1 },
 		"targets": e.luaTargets,
 		"log": func(L *lua.LState) int {
 			e.Log.Print(L.CheckString(1))

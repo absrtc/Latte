@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { FaPause, FaPlay, FaStop } from "react-icons/fa";
-import { LuGift, LuMonitor, LuScrollText, LuSettings, LuSprout, LuSwords } from "react-icons/lu";
-import { useMacro, useView } from "../lib/latte/store";
+import { LuChartColumn, LuFlower, LuGift, LuMonitor, LuSettings, LuSprout, LuSwords } from "react-icons/lu";
+import { useView } from "../lib/latte/store";
 import { useControls } from "../lib/latte/controls";
 import Button, { surface } from "./core/button";
 import FieldList from "./gather/field-list";
 import TitleBar from "./title-bar";
 import check from "../assets/icons/check.webp";
+import Tooltip from "./core/tooltip";
 import OptionsPage from "./options/options-page";
 import LootPage from "./loot/loot-page";
 import KillPage from "./kill/kill-page";
+import StatsPage from "./stats/stats-page";
 
 import "../styles/main.css";
 
@@ -20,8 +22,9 @@ const tabs: { name: string; icon: ReactNode }[] = [
   { name: "Gather", icon: <LuSprout /> },
   { name: "Collect", icon: <LuGift /> },
   { name: "Kill", icon: <LuSwords /> },
+  { name: "Planters", icon: <LuFlower /> },
+  { name: "Stats", icon: <LuChartColumn /> },
   { name: "Options", icon: <LuSettings /> },
-  { name: "Log", icon: <LuScrollText /> },
 ];
 
 export default function App() {
@@ -74,8 +77,9 @@ export default function App() {
                 Gather: <FieldList />,
                 Collect: <LootPage />,
                 Kill: <KillPage />,
+                Planters: <div className="h-full" />,
+                Stats: <StatsPage />,
                 Options: <OptionsPage />,
-                Log: <Log />,
               }[tab]
             }
           </motion.div>
@@ -89,13 +93,17 @@ export default function App() {
             <AnimatePresence initial={false}>
               {remote && (
                 <motion.span
-                  className="flex flex-row items-center gap-1 rounded-full bg-sky-400/15 px-2 py-0.5 text-xs text-sky-300"
+                  className="flex"
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.8 }}
                   transition={{ duration: 0.15 }}
                 >
-                  <LuMonitor /> Remote Desktop
+                  <Tooltip text="Remote Desktop">
+                    <span className="grid place-items-center text-sky-300">
+                      <LuMonitor />
+                    </span>
+                  </Tooltip>
                 </motion.span>
               )}
             </AnimatePresence>
@@ -136,26 +144,3 @@ export default function App() {
   );
 }
 
-function Log() {
-  const log = useMacro((s) => s.log);
-  const ref = useRef<HTMLPreElement>(null);
-  const pinned = useRef(true);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [log]);
-
-  return (
-    <pre
-      ref={ref}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-      }}
-      className="h-full overflow-auto whitespace-pre-wrap p-2 text-xs leading-5 text-white/80"
-    >
-      {log.length ? log.join("\n") : <span className="text-white/40">Nothing logged yet. Press Start and what Latte does shows up here.</span>}
-    </pre>
-  );
-}

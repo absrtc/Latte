@@ -49,6 +49,9 @@ type Engine struct {
 	rect          win.Rect
 	Log           *log.Logger
 	OnProgress    func(Progress)
+	OnStats       func(Stats)
+	OnProblem     func(text string, shot []byte)
+	stats         Stats
 
 	mu sync.Mutex
 }
@@ -62,7 +65,7 @@ func New(ctx context.Context, cfg config.Config, fsys fs.FS, logger *log.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("loading buff templates: %w", err)
 	}
-	e := &Engine{cfg: cfg, fsys: fsys, tpl: tpl, buffs: buffs, ctx: ctx, Log: logger, preferredSlot: cfg.HiveSlot, bag: -1}
+	e := &Engine{cfg: cfg, fsys: fsys, tpl: tpl, buffs: buffs, ctx: ctx, Log: logger, preferredSlot: cfg.HiveSlot, bag: -1, stats: Stats{Started: time.Now(), Fields: map[string]float64{}}}
 	e.pause.init()
 	e.rot.warned = map[string]bool{}
 	return e, nil

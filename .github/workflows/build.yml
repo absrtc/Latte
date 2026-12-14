@@ -1,0 +1,62 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Build the interface
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Check
+        run: go vet ./...
+
+      - name: Build latte.exe and latte-ai-studio.exe
+        run: |
+          go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/latte.exe ./cmd/latte
+          go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/latte-ai-studio.exe ./cmd/studio
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item README.md, LICENSE, latte.example.yml dist/
+          Compress-Archive -Path dist/* -DestinationPath Latte-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Latte-windows
+          path: Latte-windows.zip
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $short = "${{ github.sha }}".Substring(0, 7)
+          $tag = "build-${{ github.run_number }}"
+          $title = (git log -1 --format=%s)
+          $notes = "Built from $short.`n`nDownload Latte-windows.zip, unzip it anywhere and run latte.exe."
+          gh release create $tag Latte-windows.zip --title "Latte build ${{ github.run_number }}: $title" --notes $notes --target ${{ github.sha }}

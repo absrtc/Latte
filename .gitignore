@@ -17,3 +17,9 @@ ai_shots/
 latte-state.json
 latte-rdp.json
 latte.old*.exe
+/dist/
+Latte-windows.zip
+ai/labels/
+ai/dataset/
+ai/runs/
+ai/models/

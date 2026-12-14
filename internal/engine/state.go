@@ -16,6 +16,15 @@ func (e *Engine) loadState() {
 	if b, err := os.ReadFile(stateFile); err == nil {
 		json.Unmarshal(b, &e.timers)
 	}
+	e.publishTimers()
+}
+
+func (e *Engine) publishTimers() {
+	due := make(map[string]time.Time, len(e.timers))
+	for k, v := range e.timers {
+		due[k] = v
+	}
+	e.changeStats(func(s *Stats) { s.Due = due })
 }
 
 func (e *Engine) due(key string) bool {
@@ -29,4 +38,5 @@ func (e *Engine) later(key string, d time.Duration) {
 	if b, err := json.MarshalIndent(e.timers, "", "  "); err == nil {
 		os.WriteFile(stateFile, b, 0o644)
 	}
+	e.publishTimers()
 }

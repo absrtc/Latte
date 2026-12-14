@@ -114,7 +114,8 @@ func (e *Engine) recover() (bool, error) {
 	if s == inGame {
 		return false, nil
 	}
-	e.Log.Printf("%s, rejoining", s)
+	e.changeStats(func(st *Stats) { st.Rejoins++ })
+	e.problem("%s, rejoining", capitalize(s.String()))
 	for attempt := 1; attempt <= 5; attempt++ {
 		err := e.rejoin(e.server(attempt))
 		if err == nil {
@@ -125,6 +126,7 @@ func (e *Engine) recover() (bool, error) {
 		}
 		e.Log.Printf("rejoin attempt %d failed: %v", attempt, err)
 	}
+	e.problem("Couldn't rejoin after 5 tries")
 	return false, errors.New("couldn't rejoin after 5 tries")
 }
 

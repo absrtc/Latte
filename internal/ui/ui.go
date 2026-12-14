@@ -20,6 +20,7 @@ import (
 	"latte/internal/config"
 	"latte/internal/engine"
 	"latte/internal/link"
+	"latte/internal/report"
 	"latte/internal/win"
 )
 
@@ -41,6 +42,7 @@ type app struct {
 
 	rdp    rdpState
 	remote remoteState
+	ov     *overlay
 }
 
 func Run(opts Options) error {
@@ -71,17 +73,32 @@ func Run(opts Options) error {
 	w.Bind("goSettings", a.settings)
 	w.Bind("goSaveFields", a.saveFields)
 	w.Bind("goSaveOptions", a.saveOptions)
+	w.Bind("goTestWebhook", func(link string) {
+		go func() {
+			err := report.Test(link)
+			msg := ""
+			if err != nil {
+				msg = err.Error()
+			}
+			a.send(map[string]any{"kind": "webhook", "ok": err == nil, "error": msg})
+		}()
+	})
+	w.Bind("goLastStats", a.lastStats)
+	w.Bind("goSessions", report.LoadSessions)
+	w.Bind("goResetOverlay", a.resetOverlay)
 	w.Bind("goStart", a.startAny)
 	w.Bind("goPause", a.pauseAny)
 	w.Bind("goStop", a.stopAny)
 	a.bindRDP()
 	a.bindRemote()
 	go a.hotkeys()
-	if url := os.Getenv("LATTE_DEV"); url != "" {
-		w.Navigate(url)
-	} else {
-		w.SetHtml(frontend.Page)
+	page, err := pageURL(dataDir)
+	if err != nil {
+		return err
 	}
+	w.Navigate(page)
+	a.openOverlay(dataDir, hwnd, page)
+	win.Window(hwnd).Activate()
 	w.Run()
 	a.stop()
 	if a.remote.hub != nil {
@@ -105,6 +122,8 @@ func (a *app) start() error {
 	}
 	a.eng, a.cancel, a.running = e, cancel, true
 	a.setState("Running")
+	a.send(map[string]any{"kind": "stats", "stats": e.Stats()})
+	finish := report.Session(ctx, e, "", a.logger)
 	go func() {
 		a.logger.Print("running gather (F1 pauses, F2 stops)")
 		if every := e.ShotEvery(); every > 0 {
@@ -115,6 +134,7 @@ func (a *app) start() error {
 		if err != nil && !errors.Is(err, engine.ErrStopped) {
 			a.logger.Print(err)
 		}
+		finish(err)
 		a.logger.Print("stopped")
 		a.mu.Lock()
 		a.running = false
@@ -136,6 +156,11 @@ func (a *app) newEngine(ctx context.Context) (*engine.Engine, error) {
 	}
 	e.OnProgress = func(p engine.Progress) {
 		a.send(map[string]any{"kind": "progress", "progress": p})
+	}
+	var saver report.Saver
+	e.OnStats = func(s engine.Stats) {
+		a.send(map[string]any{"kind": "stats", "stats": s})
+		saver.Maybe(s)
 	}
 	return e, nil
 }
@@ -176,15 +201,21 @@ func (a *app) saveFields(fields []config.Field) error {
 		return err
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.running {
 		a.eng.SetFields(fields)
 	}
+	a.mu.Unlock()
+	go a.pushOverlay()
 	return nil
 }
 
 func (a *app) saveOptions(o config.Options) error {
-	return config.SaveOptions(a.opts.Config, o)
+	if err := config.SaveOptions(a.opts.Config, o); err != nil {
+		return err
+	}
+	a.setOverlay(o.Overlay, o.Panels)
+	go a.pushOverlay()
+	return nil
 }
 
 func (a *app) togglePause() {
@@ -221,7 +252,10 @@ func (a *app) addLog(line string) {
 func (a *app) send(detail any) {
 	b, _ := json.Marshal(detail)
 	js := `window.dispatchEvent(new CustomEvent("latte", {detail: ` + string(b) + `}))`
-	a.w.Dispatch(func() { a.w.Eval(js) })
+	a.w.Dispatch(func() {
+		a.w.Eval(js)
+		a.evalOverlay(js)
+	})
 }
 
 func (a *app) hotkeys() {
@@ -291,4 +325,27 @@ type lineWriter func(string)
 func (f lineWriter) Write(p []byte) (int, error) {
 	f(strings.TrimRight(string(p), "\n"))
 	return len(p), nil
+}
+
+func (a *app) lastStats() *engine.Stats {
+	if s, ok := report.LoadStats(); ok {
+		return &s
+	}
+	return nil
+}
+
+func pageURL(dataDir string) (string, error) {
+	if url := os.Getenv("LATTE_DEV"); url != "" {
+		return url, nil
+	}
+	path := filepath.Join(dataDir, "Latte", "ui", "index.html")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if old, err := os.ReadFile(path); err != nil || string(old) != frontend.Page {
+		if err := os.WriteFile(path, []byte(frontend.Page), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return "file:///" + filepath.ToSlash(path), nil
 }

@@ -22,6 +22,7 @@ type Msg struct {
 	Line     string          `json:"line,omitempty"`
 	State    string          `json:"state,omitempty"`
 	Progress json.RawMessage `json:"progress,omitempty"`
+	Stats    json.RawMessage `json:"stats,omitempty"`
 	Config   []byte          `json:"config,omitempty"`
 }
 

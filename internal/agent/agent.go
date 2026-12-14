@@ -16,6 +16,7 @@ import (
 	"latte/internal/config"
 	"latte/internal/engine"
 	"latte/internal/link"
+	"latte/internal/report"
 	"latte/internal/win"
 )
 
@@ -29,11 +30,15 @@ type agent struct {
 	running  bool
 	state    string
 	progress json.RawMessage
+	stats    json.RawMessage
 	logger   *log.Logger
 }
 
 func Run(files fs.FS) {
 	a := &agent{files: files, state: "Stopped"}
+	if s, ok := report.LoadStats(); ok {
+		a.stats, _ = json.Marshal(s)
+	}
 	a.logger = log.New(lineWriter(a.log), "", 0)
 	for {
 		c, err := link.Dial(win.ThisSession(), win.UserName())
@@ -43,11 +48,14 @@ func Run(files fs.FS) {
 		}
 		a.mu.Lock()
 		a.conn = c
-		state, progress := a.state, a.progress
+		state, progress, stats := a.state, a.progress, a.stats
 		a.mu.Unlock()
 		a.send(link.Msg{Type: "state", State: state})
 		if state != "Stopped" && progress != nil {
 			a.send(link.Msg{Type: "progress", Progress: progress})
+		}
+		if stats != nil {
+			a.send(link.Msg{Type: "stats", Stats: stats})
 		}
 		a.serve(c)
 		a.mu.Lock()
@@ -137,15 +145,27 @@ func (a *agent) start(raw []byte) error {
 		a.mu.Unlock()
 		a.send(link.Msg{Type: "progress", Progress: b})
 	}
+	var saver report.Saver
+	e.OnStats = func(s engine.Stats) {
+		saver.Maybe(s)
+		b, _ := json.Marshal(s)
+		a.mu.Lock()
+		a.stats = b
+		a.mu.Unlock()
+		a.send(link.Msg{Type: "stats", Stats: b})
+	}
 	a.eng, a.cancel, a.running = e, cancel, true
+	finish := report.Session(ctx, e, " · Remote Desktop", a.logger)
 	go func() {
 		a.setState("Running")
+		e.OnStats(e.Stats())
 		a.logger.Print("running gather")
 		err := e.Run("gather")
 		win.ReleaseAll()
 		if err != nil && !errors.Is(err, engine.ErrStopped) {
 			a.logger.Print(err)
 		}
+		finish(err)
 		a.logger.Print("stopped")
 		a.mu.Lock()
 		a.running = false
@@ -179,7 +199,7 @@ func (a *agent) stop() {
 		a.cancel()
 	}
 	a.mu.Unlock()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+	for end := time.Now().Add(25 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		a.mu.Lock()
 		running := a.running
 		a.mu.Unlock()

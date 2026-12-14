@@ -28,6 +28,10 @@ wealth_clock: true
 convert_wait: 20
 balloon: always
 balloon_every: 30
+discord_webhook: ""
+report_hourly: true
+report_problems: true
+report_start_stop: true
 sprinkler: none
 sprinkler_slot: 1
 

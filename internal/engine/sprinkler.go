@@ -24,7 +24,7 @@ func (e *Engine) placeSprinkler(f config.Field, key string) error {
 			return err
 		}
 		if try >= sprinklerTries || len(dirs) == 0 {
-			e.Log.Print("couldn't place the sprinkler: not standing in the field")
+			e.problem("Couldn't place the sprinkler in %s: not standing in the field", fieldName(f.Field))
 			return nil
 		}
 		e.Log.Printf("not standing in the field, stepping %d tiles back towards the middle to place the sprinkler", sprinklerStep)
@@ -86,4 +86,32 @@ func fieldWarning(img *image.RGBA) bool {
 		}
 	}
 	return rows >= 3
+}
+
+func (e *Engine) blessed() bool {
+	w, h := min(220, e.rect.W), min(420, e.rect.H)
+	img, err := win.Capture(win.Rect{X: e.rect.X + e.rect.W - w, Y: e.rect.Y + e.rect.H - h, W: w, H: h})
+	if err != nil {
+		return false
+	}
+	return findBlessing(img)
+}
+
+func findBlessing(img *image.RGBA) bool {
+	b := img.Bounds()
+	nh, nw := len(blessingNeedle), len(blessingNeedle[0])
+	for y := b.Min.Y; y+nh <= b.Max.Y; y++ {
+	next:
+		for x := b.Min.X; x+nw <= b.Max.X; x++ {
+			for ny := 0; ny < nh; ny++ {
+				for nx := 0; nx < nw; nx++ {
+					if !near3(at(img, x+nx, y+ny), blessingNeedle[ny][nx], 40) {
+						continue next
+					}
+				}
+			}
+			return true
+		}
+	}
+	return false
 }

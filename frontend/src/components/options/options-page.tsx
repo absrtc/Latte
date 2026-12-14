@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import cannon from "../../assets/icons/cannon.webp";
 import snail from "../../assets/icons/snail.webp";
 import hive from "../../assets/icons/hive.webp";
@@ -8,13 +8,16 @@ import atom from "../../assets/icons/atom.webp";
 import warning from "../../assets/icons/warning.webp";
 import Dialog from "../core/dialog";
 import { AnimatePresence, motion } from "motion/react";
-import { type Balloon, type Options, type Sprinkler } from "../../lib/latte";
+import { onLatte, type Balloon, type Options, type Sprinkler } from "../../lib/latte";
 import Switch from "../core/switch";
 import TextInput from "../core/text-input";
 import HotbarSection from "./hotbar-section";
 import { useReloadSettings, useSaveOptions, useSettings } from "../../lib/latte/settings";
-import { LuGamepad2, LuMonitor, LuRefreshCw } from "react-icons/lu";
+import { LuBell, LuGamepad2, LuLayers, LuMonitor, LuRefreshCw, LuScrollText } from "react-icons/lu";
 import RemoteDesktop from "./remote-desktop";
+import Reports from "./reports";
+import Log from "../log";
+import OverlayOptions from "./overlay-options";
 import { useMacro } from "../../lib/latte/store";
 import { surface } from "../core/button";
 import Help from "../core/help";
@@ -36,6 +39,9 @@ const sprinklerCount: Record<Sprinkler, number> = { none: 0, basic: 1, silver: 2
 const sections = [
   { id: "game", label: "Game", icon: LuGamepad2 },
   { id: "rdp", label: "Remote Desktop", icon: LuMonitor },
+  { id: "overlay", label: "Overlay", icon: LuLayers },
+  { id: "reports", label: "Reports", icon: LuBell },
+  { id: "log", label: "Log", icon: LuScrollText },
 ] as const;
 
 export default function OptionsPage() {
@@ -73,7 +79,7 @@ export default function OptionsPage() {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.14, ease: "easeOut" }}
           >
-            {section === "game" ? <GameOptions /> : <RemoteDesktop />}
+            {section === "game" ? <GameOptions /> : section === "rdp" ? <RemoteDesktop /> : section === "reports" ? <Reports /> : section === "overlay" ? <OverlayOptions /> : <Log />}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -90,6 +96,7 @@ function GameOptions() {
   const reloadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const running = useMacro((s) => s.state !== "Stopped");
   const [askWalk, setAskWalk] = useState(false);
+  useEffect(() => onLatte((e) => e.kind === "overlay" && reload()), [reload]);
 
   if (settings.isPending) return null;
   if (settings.error) return <p className="p-3 text-red-400">{String(settings.error)}</p>;
