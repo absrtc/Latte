@@ -17,7 +17,7 @@ type Props = {
 };
 
 export default function Dialog({ open, icon, title, children, yes, no, onYes, onNo }: Props) {
-  const button = `${surface} flex h-9 flex-1 cursor-pointer flex-row items-center justify-center gap-2 transition-colors`;
+  const button = `${surface} flex h-9 flex-auto cursor-pointer whitespace-nowrap px-3 flex-row items-center justify-center gap-2 transition-colors`;
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -31,7 +31,7 @@ export default function Dialog({ open, icon, title, children, yes, no, onYes, on
         >
           <motion.div
             role="dialog"
-            className={`${surface} flex w-full max-w-md flex-col gap-3 border-white/10 bg-zinc-800 p-3 text-white`}
+            className={`${surface} flex w-full max-w-lg flex-col gap-3 border-white/10 bg-zinc-800 p-3 text-white`}
             initial={{ y: 12, scale: 0.96 }}
             animate={{ y: 0, scale: 1 }}
             exit={{ y: 12, scale: 0.96 }}

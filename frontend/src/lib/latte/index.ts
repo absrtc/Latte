@@ -146,7 +146,7 @@ let browserSettings: Settings = {
   fields: [
     {
       field: "sunflower",
-      pattern: "zigzag",
+      pattern: "snake",
       minutes: 0,
       backpack: 95,
       length: 8,
@@ -159,7 +159,7 @@ let browserSettings: Settings = {
       shiftLock: false,
     },
   ],
-  patterns: ["diamond", "kettle", "snake", "spiral", "squares", "star", "stationary", "zigzag"],
+  patterns: ["diamond", "kettle", "pine_drift", "pine_skirt", "smart_atk", "snake", "star_berry", "stationary", "tide_shift"],
   paths: ["hive_to_sunflower", "sunflower_to_hive"],
 };
 

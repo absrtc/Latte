@@ -18,4 +18,7 @@ Pull requests are always open and appreciated. Keep a clean code style and if yo
 ## License and credits
 Latte is licensed under the GNU GPL v3, see `LICENSE`. The routes in `scripts/paths` are ported from
 [Natro Macro](https://github.com/NatroTeam/NatroMacro)'s paths (GPL-3), by the Natro team and its path contributors.
-The Kettle pattern is by Dully176.
+The Kettle pattern is by Dully176. Tide Shift is by Miku, Star Berry is StarBerryX2, Pine Drift is PineDrift Redux
+(fixed by Dully176), Pine Skirt is PineSkirt, and Smart Atk, which walks onto Precise marks, is by golden_sock.
+Hot Fox, Tropical Bear and Spiky Seagull are by Lorddrak, Super Clustr is by snowy, and Bambootique and Pump The Best are
+community patterns.

@@ -53,5 +53,50 @@ export const newField = (id: string, pattern: string): Field => ({
 });
 
 export const patternPresets: Record<string, Partial<Field>> = {
-  kettle: { start: "nw", distance: 7, rotate: 4, shiftLock: true, driftCheck: true },
+  kettle: { start: "nw", distance: 7, rotate: 4, shiftLock: true },
+  tide_shift: { start: "nw", distance: 7, rotate: -4, shiftLock: true },
+  pine_drift: { start: "nw", distance: 7, rotate: 4, shiftLock: true },
+  pine_skirt: { start: "nw", distance: 7, rotate: 0, shiftLock: false },
+  star_berry: { start: "n", distance: 1, rotate: 0, shiftLock: false },
+  smart_atk: { start: "nw", distance: 5, rotate: -2, shiftLock: false },
+  hot_fox: { start: "ne", distance: 7, rotate: -4, shiftLock: false },
+  bambootique: { start: "s", distance: 5, rotate: 4, shiftLock: true },
+  tropical_bear: { start: "center", distance: 0, rotate: -2, shiftLock: true },
+  pump_the_best: { start: "ne", distance: 10, rotate: 4, shiftLock: false },
+  spiky_seagull: { start: "nw", distance: 8, rotate: 2, shiftLock: true },
+  super_clustr: { start: "ne", distance: 1, rotate: -4, shiftLock: false },
+};
+
+for (const p of Object.values(patternPresets)) Object.assign(p, { invertFB: false, invertLR: false });
+
+export const patternDefaults: Record<string, Partial<Field>> = {
+  tide_shift: { width: 5 },
+  pine_skirt: { length: 12 },
+  star_berry: { length: 12, width: 6 },
+  smart_atk: { driftCheck: true },
+  hot_fox: { width: 1 },
+  bambootique: { width: 3 },
+  tropical_bear: { width: 1 },
+  pump_the_best: { width: 1 },
+  spiky_seagull: { width: 1 },
+  super_clustr: { width: 3 },
+};
+
+export const patternInfo: Record<string, { field: string; by: string; note?: string }> = {
+  kettle: { field: "pine_tree", by: "Dully176" },
+  tide_shift: { field: "pine_tree", by: "Miku" },
+  pine_drift: { field: "pine_tree", by: "PineDrift Redux, fixed by Dully176" },
+  pine_skirt: { field: "pine_tree", by: "PineSkirt" },
+  star_berry: { field: "strawberry", by: "StarBerryX2" },
+  hot_fox: { field: "pepper", by: "Lorddrak" },
+  bambootique: { field: "bamboo", by: "Bambootique" },
+  tropical_bear: { field: "coconut", by: "Lorddrak" },
+  pump_the_best: { field: "pumpkin", by: "PumpTheBest", note: "Made for guiding alts." },
+  spiky_seagull: { field: "pineapple", by: "Lorddrak" },
+  super_clustr: { field: "cactus", by: "snowy" },
+  smart_atk: {
+    field: "mountain_top",
+    by: "golden_sock",
+    note: "For attack alts: walks onto Precise marks to keep Precision at x10 with at least 10 Precise Bees. Precision takes 3-7 minutes to build, so send the alt about 10 minutes before Mondo. Needs a 1920x1080 window, graphics level 1, steady FPS and at least 4 haste sources (5-6+ is better). Use oil, and pop a stinger before Mondo spawns. Not tested much by its author either.",
+  },
 };

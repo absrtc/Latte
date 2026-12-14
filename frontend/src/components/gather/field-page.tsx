@@ -20,8 +20,8 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import type { Field, Start } from "../../lib/latte";
-import { fieldInfo, missingRoute, patternPresets } from "../../lib/fields";
-import Button, { surface } from "../core/button";
+import { fieldInfo, missingRoute, patternDefaults, patternInfo, patternPresets } from "../../lib/fields";
+import { surface } from "../core/button";
 import Help from "../core/help";
 import Select from "../core/select";
 import Stepper from "../core/stepper";
@@ -54,8 +54,21 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
   const shown = { ...value, ...lock };
   const [tokens, setTokens] = useState(false);
   const [noSupreme, setNoSupreme] = useState(false);
+  const [kettleDrift, setKettleDrift] = useState(false);
+  const [about, setAbout] = useState<string | null>(null);
   const supreme = useSettings().data?.options.sprinkler === "supreme";
   const set = (patch: Partial<Field>) => onChange({ ...value, ...patch });
+  const applyPattern = (pattern: string, field?: string) =>
+    set({
+      pattern,
+      ...(field ? { field } : {}),
+      ...(patternPresets[value.pattern]?.shiftLock && !patternPresets[pattern]?.shiftLock ? { shiftLock: false } : {}),
+      ...patternDefaults[pattern],
+      ...patternPresets[pattern],
+    });
+  const aboutInfo = about ? patternInfo[about] : undefined;
+  const aboutField = aboutInfo ? fieldInfo(aboutInfo.field).name : "";
+  const switching = !!aboutInfo && value.pattern !== about;
   const info = fieldInfo(value.field);
   const missing = missingRoute(value.field, paths);
 
@@ -84,19 +97,21 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
             value={value.aiGather ? "ai" : value.pattern}
             options={value.aiGather ? ["ai"] : patterns}
             labels={{ ...Object.fromEntries(patterns.map((p) => [p, title(p)])), ai: "AI Gather" }}
-            onChange={(pattern) =>
-              set({
-                pattern,
-                ...(patternPresets[value.pattern]?.shiftLock && !patternPresets[pattern]?.shiftLock ? { shiftLock: false } : {}),
-                ...patternPresets[pattern],
-              })
-            }
+            icons={Object.fromEntries(patterns.filter((p) => patternInfo[p]).map((p) => [p, fieldInfo(patternInfo[p].field).stamp]))}
+            onChange={(pattern) => {
+              const need = patternInfo[pattern]?.field;
+              if (need && need !== value.field) setAbout(pattern);
+              else {
+                applyPattern(pattern);
+                if (need) setAbout(pattern);
+              }
+            }}
           />
         </div>
         <button
           onClick={() => setPicking(true)}
           title="Change field"
-          className={`${box} flex h-8 w-44 cursor-pointer flex-row items-center gap-2 px-2 transition-colors hover:bg-white/[0.12]`}
+          className={`${box} flex h-8 w-60 shrink-0 cursor-pointer flex-row items-center gap-2 px-2 transition-colors hover:bg-white/[0.12]`}
         >
           {missing && (
             <Tooltip text={missing}>
@@ -107,11 +122,15 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
           {info.stamp && <img src={info.stamp} alt="" className="size-6" draggable={false} />}
           <LuChevronDown className="text-white/50" />
         </button>
-        <div className="w-40 shrink-0">
-          <Button center onClick={onRemove}>
-            <LuTrash2 /> Remove field
-          </Button>
-        </div>
+        <Tooltip text="Remove field">
+          <button
+            onClick={onRemove}
+            aria-label="Remove field"
+            className={`${box} grid size-8 shrink-0 cursor-pointer place-items-center text-white/80 transition-colors hover:border-red-400/40 hover:bg-red-500/15 hover:text-red-300`}
+          >
+            <LuTrash2 />
+          </button>
+        </Tooltip>
       </div>
 
       <div className="grid grid-cols-[1fr_1fr_auto] gap-4 px-1">
@@ -119,10 +138,10 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
           <Backpack value={value.backpack} onChange={(backpack) => set({ backpack })} />
           <Label text="Invert" help="Mirror the pattern: F/B swaps forward and back, L/R swaps left and right." />
           <div className="grid grid-cols-2 gap-1.5">
-            <Toggle on={value.invertFB} onClick={() => set({ invertFB: !value.invertFB })}>
+            <Toggle on={!!shown.invertFB} locked={!!lock} onClick={() => set({ invertFB: !value.invertFB })}>
               F/B
             </Toggle>
-            <Toggle on={value.invertLR} onClick={() => set({ invertLR: !value.invertLR })}>
+            <Toggle on={!!shown.invertLR} locked={!!lock} onClick={() => set({ invertLR: !value.invertLR })}>
               L/R
             </Toggle>
           </div>
@@ -150,9 +169,9 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
         </div>
 
         <div className="grid grid-cols-[1fr_6.5rem] content-start items-center gap-x-2 gap-y-1.5">
-          <Label text="Length" help="How big the pattern is, in tiles. Zigzag and snake: how long each sweep is. Squares, spiral, diamond and star: how wide the whole shape is." />
+          <Label text="Length" help="How big the pattern is, in tiles. Snake: how long each sweep is. Diamond: how wide the whole shape is. Star Berry and Pine Skirt: 8 is Natro's M size, 4 is S, 12 is L." />
           <Stepper value={value.length} min={1} max={30} onChange={(length) => set({ length })} />
-          <Label text="Width" help="How many passes it makes. Zigzag and snake: how many sweeps. Squares and diamond: how many rings. Spiral: how many turns. Star: twice the laps." />
+          <Label text="Width" help="How many passes it makes. Snake: how many sweeps. Diamond: how many rings. Star Berry and Tide Shift: how many reps." />
           <Stepper value={value.width} min={1} max={10} onChange={(width) => set({ width })} />
           <Label text="Distance" help="How far towards the start position to walk before gathering, 1-10, scaled to the field's size like Natro's distance. Walked back before going home." />
           <Locked on={!!lock}>
@@ -170,15 +189,12 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
               <Switch on={!!shown.shiftLock} locked={!!lock} onChange={(shiftLock) => set({ shiftLock })} />
             </Tooltip>
           </div>
-          <Label text="Drift Check" help="After each pattern loop, finds your Supreme Saturator on screen and walks back to it if you've drifted, like Natro's Field Drift Compensation. Only works with the Supreme Saturator." />
+          <Label text="Drift Check" help="After each pattern loop, finds your Supreme Saturator on screen and walks back to it if you've drifted, like Natro's Field Drift Compensation. Only works with the Supreme Saturator. Kettle corrects drift on its own, so turn this off if other players' saturators pull you off the field." />
           <div className="flex justify-end">
-            <Tooltip text="This pattern requires Drift Check" enabled={!!lock}>
-              <Switch
-                on={!!shown.driftCheck && supreme}
-                locked={!!lock}
-                onChange={(driftCheck) => (driftCheck && !supreme ? setNoSupreme(true) : set({ driftCheck }))}
-              />
-            </Tooltip>
+            <Switch
+              on={!!value.driftCheck && supreme}
+              onChange={(driftCheck) => (driftCheck && !supreme ? setNoSupreme(true) : driftCheck && patternInfo[value.pattern] && value.pattern !== "smart_atk" ? setKettleDrift(true) : set({ driftCheck }))}
+            />
           </div>
         </div>
 
@@ -195,6 +211,42 @@ export default function FieldPage({ value, patterns, paths, onChange, onRemove, 
       </div>
 
       <AIGather value={value} set={set} onTokens={() => setTokens(true)} />
+
+      <Dialog
+        open={!!about}
+        icon={aboutInfo ? fieldInfo(aboutInfo.field).stamp || warning : warning}
+        title={`${title(about ?? "")} is made for ${aboutField}`}
+        yes={switching ? `Switch to ${aboutField}` : "Ok"}
+        no={switching ? "Cancel" : undefined}
+        onYes={() => {
+          if (switching && about && aboutInfo) applyPattern(about, aboutInfo.field);
+          setAbout(null);
+        }}
+        onNo={() => setAbout(null)}
+      >
+        <span className="flex flex-col gap-2">
+          <span>
+            {switching ? `This pattern only works in ${aboutField}. Switch this field to ${aboutField}? ` : ""}By {aboutInfo?.by}. Latte locks its start, distance, camera and shift lock to the author's settings.
+          </span>
+          {aboutInfo?.note && <span>{aboutInfo.note}</span>}
+        </span>
+      </Dialog>
+
+      <Dialog
+        open={kettleDrift}
+        icon={warning}
+        title={`${title(value.pattern)} runs with Drift Check off`}
+        yes="Turn on anyway"
+        no="Keep it off"
+        onYes={() => {
+          set({ driftCheck: true });
+          setKettleDrift(false);
+        }}
+        onNo={() => setKettleDrift(false)}
+      >
+        {value.pattern === "kettle" ? "Kettle keeps itself in place by pushing against the field walls, so Dully made it to run with Drift Check off." : `Its author made it to run with Drift Check off.`}{" "}
+        With other players in the field, Drift Check can walk you to their Supreme Saturator instead of yours and off the field.
+      </Dialog>
 
       <Dialog open={noSupreme} icon={warning} title="Needs the Supreme Saturator" yes="Ok" onYes={() => setNoSupreme(false)} onNo={() => setNoSupreme(false)}>
         Drift Check finds your Supreme Saturator on screen to walk back to it, so it only works with that sprinkler. Pick Supreme Saturator under Options, Game, Sprinkler first.
@@ -233,16 +285,18 @@ function Label({ text, help }: { text: string; help: string }) {
   );
 }
 
-function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+function Toggle({ on, locked = false, onClick, children }: { on: boolean; locked?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      className={`${surface} h-8 cursor-pointer transition-colors ${
-        on ? "border-sky-300/30 bg-sky-600" : "border-white/10 bg-white/[0.07] hover:bg-white/[0.12]"
-      }`}
-    >
-      {children}
-    </button>
+    <Locked on={locked}>
+      <button
+        onClick={() => !locked && onClick()}
+        className={`${surface} h-8 transition-colors ${locked ? "cursor-default opacity-50" : "cursor-pointer"} ${
+          on ? "border-sky-300/30 bg-sky-600" : `border-white/10 bg-white/[0.07] ${locked ? "" : "hover:bg-white/[0.12]"}`
+        }`}
+      >
+        {children}
+      </button>
+    </Locked>
   );
 }
 

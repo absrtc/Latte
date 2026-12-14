@@ -3,7 +3,7 @@ move_speed: 28
 move_method: cannon
 fields:
   - field: dandelion
-    pattern: zigzag
+    pattern: snake
     minutes: 15
     backpack: 95
     length: 8
@@ -14,7 +14,7 @@ fields:
     invert_lr: false
     rotate: 0
   - field: mushroom
-    pattern: zigzag
+    pattern: snake
     minutes: 0
     backpack: 95
     length: 8

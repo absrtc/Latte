@@ -9,10 +9,11 @@ type Props = {
   options: string[];
   onChange: (v: string) => void;
   labels?: Record<string, string>;
+  icons?: Record<string, string>;
   className?: string;
 };
 
-export default function Select({ value, options, onChange, labels = {}, className = "" }: Props) {
+export default function Select({ value, options, onChange, labels = {}, icons = {}, className = "" }: Props) {
   const box = useRef<HTMLButtonElement>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
 
@@ -51,9 +52,10 @@ export default function Select({ value, options, onChange, labels = {}, classNam
               animate="show"
               exit="leave"
               transition={{ type: "spring", stiffness: 500, damping: 35 }}
-              className="absolute inset-0 flex items-center truncate text-left"
+              className="absolute inset-0 flex flex-row items-center gap-1.5 truncate text-left"
             >
-              {labels[value] ?? value}
+              <span className="truncate">{labels[value] ?? value}</span>
+              {icons[value] && <img src={icons[value]} alt="" className="size-5 shrink-0" draggable={false} />}
             </motion.span>
           </AnimatePresence>
         </span>
@@ -74,8 +76,9 @@ export default function Select({ value, options, onChange, labels = {}, classNam
                 transition={{ duration: 0.15, ease: "easeOut" }}
                 className={`${surface} fixed z-[95] flex flex-col overflow-y-auto border-white/10 bg-zinc-700 p-1 text-white`}
                 style={{
-                  left: rect.left,
-                  width: rect.width,
+                  left: Math.min(rect.left, window.innerWidth - Math.max(rect.width, 200) - 6),
+                  minWidth: rect.width,
+                  maxWidth: Math.max(rect.width, 260),
                   maxHeight: menuHeight,
                   ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
                   transformOrigin: up ? "bottom" : "top",
@@ -92,7 +95,8 @@ export default function Select({ value, options, onChange, labels = {}, classNam
                       o === value ? "bg-sky-600" : "hover:bg-white/10"
                     }`}
                   >
-                    <span className="flex-1 truncate">{labels[o] ?? o}</span>
+                    <span className="flex-1 truncate whitespace-nowrap">{labels[o] ?? o}</span>
+                    {icons[o] && <img src={icons[o]} alt="" className="size-5 shrink-0" draggable={false} />}
                     {o === value && <LuCheck />}
                   </button>
                 ))}

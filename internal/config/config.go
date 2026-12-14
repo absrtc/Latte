@@ -96,11 +96,25 @@ var Collectables = map[string]float64{
 	"gummy_beacon":          8,
 }
 
-var PatternLocks = map[string]Field{"kettle": {Start: "nw", Distance: 7, Rotate: 4, Shift: true, Drift: true}}
+var PatternLocks = map[string]Field{
+	"kettle":        {Start: "nw", Distance: 7, Rotate: 4, Shift: true},
+	"tide_shift":    {Start: "nw", Distance: 7, Rotate: -4, Shift: true},
+	"pine_drift":    {Start: "nw", Distance: 7, Rotate: 4, Shift: true},
+	"pine_skirt":    {Start: "nw", Distance: 7},
+	"star_berry":    {Start: "n", Distance: 1},
+	"smart_atk":     {Start: "nw", Distance: 5, Rotate: -2},
+	"hot_fox":       {Start: "ne", Distance: 7, Rotate: -4},
+	"bambootique":   {Start: "s", Distance: 5, Rotate: 4, Shift: true},
+	"tropical_bear": {Start: "center", Rotate: -2, Shift: true},
+	"pump_the_best": {Start: "ne", Distance: 10, Rotate: 4},
+	"spiky_seagull": {Start: "nw", Distance: 8, Rotate: 2, Shift: true},
+	"super_clustr":  {Start: "ne", Distance: 1, Rotate: -4},
+}
 
 func (f Field) Locked() Field {
 	if l, ok := PatternLocks[f.Pattern]; ok {
-		f.Start, f.Distance, f.Rotate, f.Shift, f.Drift = l.Start, l.Distance, l.Rotate, l.Shift, l.Drift
+		f.Start, f.Distance, f.Rotate, f.Shift = l.Start, l.Distance, l.Rotate, l.Shift
+		f.InvertFB, f.InvertLR = l.InvertFB, l.InvertLR
 	}
 	return f
 }
@@ -123,8 +137,11 @@ var Starts = map[string][]string{
 }
 
 func (f Field) withDefaults() Field {
-	if f.Pattern == "intelli" {
+	switch f.Pattern {
+	case "intelli":
 		f.Pattern = "kettle"
+	case "zigzag", "spiral", "squares", "star":
+		f.Pattern = "snake"
 	}
 	if f.Backpack == 0 {
 		f.Backpack = 95
@@ -151,7 +168,7 @@ move_method: cannon
 # there and <field>_to_hive.lua back. minutes 0 means stay there for good.
 fields:
   - field: sunflower
-    pattern: zigzag
+    pattern: snake
     minutes: 0
     backpack: 95
     length: 8

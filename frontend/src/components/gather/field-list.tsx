@@ -141,7 +141,7 @@ export default function FieldList() {
             paths={paths}
             onClose={() => setAdding(false)}
             onPick={(id) => {
-              const [row] = toRows([newField(id, patterns.includes("zigzag") ? "zigzag" : (patterns[0] ?? ""))]);
+              const [row] = toRows([newField(id, patterns.includes("snake") ? "snake" : (patterns[0] ?? ""))]);
               commit([...rows, row]);
               setAdding(false);
               setOpen(row.key);
